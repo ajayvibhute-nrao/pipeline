@@ -1,6 +1,6 @@
 import os
 import collections
-from typing import List
+from typing import Iterable
 
 import pipeline.infrastructure as infrastructure
 import pipeline.infrastructure.basetask as basetask
@@ -399,8 +399,9 @@ class SerialSDBLFlag(basetask.StandardTaskTemplate):
     def analyse(self, result):
         return result
 
-    def __reorganize_flag_stat(self, in_stat: dict, field_sel: List[str],
-                               spw_sel: List[str], ant_sel: List[str]) -> dict:
+    def __reorganize_flag_stat(self, in_stat: dict, field_sel: Iterable[str],
+                               spw_sel: Iterable[str],
+                               ant_sel: Iterable[str]) -> dict:
         """
         Reorganize flag statistics dictionary.
 
@@ -448,7 +449,7 @@ class SerialSDBLFlag(basetask.StandardTaskTemplate):
                 spw = spw[0]
                 if source not in field_sel or spw not in spw_sel:
                     continue
-                if not source in out_stat: # source names
+                if source not in out_stat: # source names
                     out_stat[source] = dict((k, 0) for k in sum_keys)
                     out_stat[source]['spw'] = dict()
                 ant_summary = source_summary['antenna']
