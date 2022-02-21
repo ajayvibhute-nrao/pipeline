@@ -245,6 +245,159 @@ class PlotmsCalLeaf(object):
         return casa_tasks.plotms(**task_args)
 
 
+# This is currently unmodified, but intended to be modified to produce overplotted caltables.
+class PlotmsMultiCalLeaf(object):
+    """
+    Class to execute plotms and return a plot wrapper. It passes the spw and
+    ant arguments through to plotms without further manipulation, creating
+    exactly one plot with overplotted caltables.
+    """
+
+    def __init__(self, context, result, calapp, xaxis, yaxis, spw='', ant='', pol='', plotrange=[], coloraxis=''):
+        self._context = context
+        self._result = result
+
+        self._calapp = calapp
+        self._caltable = calapp.gaintable
+        self._vis = calapp.vis
+
+        self._xaxis = xaxis
+        self._yaxis = yaxis
+
+        self._spw = spw
+        self._intent = calapp.intent
+
+        # use antenna name rather than ID if possible
+        if ant != '':
+            ms = self._context.observing_run.get_ms(self._vis)
+            domain_antennas = ms.get_antenna(ant)
+            idents = [a.name if a.name else a.id for a in domain_antennas]
+            ant = ','.join(idents)
+        self._ant = ant
+
+        self._figfile = self._get_figfile()
+        self._plotrange = plotrange
+        self._coloraxis = coloraxis
+
+        self._title = "{}".format(os.path.basename(self._vis).split('.')[0])
+        if spw:
+            self._title += ' spw {}'.format(spw)
+        if ant:
+            self._title += ' ant {}'.format(', '.join(ant.split(',')))
+
+    def plot(self):
+        plots = [self._get_plot_wrapper()]
+        return [p for p in plots if p is not None]
+
+    def _get_figfile(self):
+        fileparts = {
+            'caltable': os.path.basename(self._calapp.gaintable),
+            'x': self._xaxis,
+            'y': self._yaxis,
+            'spw': '' if self._spw == '' else 'spw%0.2d-' % int(self._spw),
+            'ant': '' if self._ant == '' else 'ant%s-' % self._ant.replace(',', '_'),
+            'intent': '' if self._intent == '' else '%s-' % self._intent.replace(',', '_')
+        }
+        png = '{caltable}-{spw}{ant}{intent}{y}_vs_{x}.png'.format(**fileparts)
+
+        # Maximum filename size for Lustre filesystems is 255 bytes. These
+        # plots can exceed this limit due to including the names of all
+        # antennas. Truncate over-long filename while keeping it unique by
+        # replacing it with the hash.
+        if len(png) > 251:  # 255 - '.png'
+            new_png = '{!s}.png'.format(hash(png))
+            LOG.info('Renaming plot to avoid exceeding filesystem limit on filename length.\n'
+                     'Old: {!s}\nNew: {!s}'.format(png, new_png))
+            png = new_png
+
+        return os.path.join(self._context.report_dir, 'stage%s' % self._result.stage_number, png)
+
+    def _get_plot_wrapper(self):
+        # some kind of conditional -- e.g. if overplot caltables, if > 1 caltables at this point, etc...         
+        # if False, just create task
+        # if True, create caltable plot and overplotted caltable plot
+        # self._create_overplotted_task (returns a tuple, first plot, second plot) # Do we want/need this to be extensible to multiple, n, overplots? Probably eventually. 
+        # self._create_overplotted_task can create and return n tasks (for now, n=2), all of which should be run, in order. This is necessary to get the plots working as expected. 
+        # Do these have enough in comman that there is a generic way I can go from the _get_plot_wrapper or _create_task to the overplotted version? If so
+
+        task = self._create_task()
+
+        if not os.path.exists(self._figfile):
+            LOG.trace('Creating new plot: %s' % self._figfile)
+            try:
+                print("THIS IS")
+                task.execute(dry_run=False)
+                print("WHY")
+                overplot_task = self._create_overplot_task(self._figfile) #TODO: doesn't need to be passed, same class. leave as pass-in for now.
+                try:
+                     print("ZEE")
+                     overplot_task.execute(dry_run=False)
+                except Exception as ex: 
+                     print("EXCEPT")
+                     LOG.error('FAIL: Could not create overplotted plot %s' % self._figfile)
+                     LOG.exception(ex)
+                     return None
+            except Exception as ex:
+                LOG.error('Could not create plot %s' % self._figfile)
+                LOG.exception(ex)
+                return None
+
+        parameters = {'vis': os.path.basename(self._vis),
+                      'caltable': self._caltable}
+
+        for attr in ['spw', 'ant', 'intent']:
+            val = getattr(self, '_%s' % attr)
+            if val != '':
+                parameters[attr] = val
+
+        wrapper = logger.Plot(self._figfile,
+                              x_axis=self._xaxis,
+                              y_axis=self._yaxis,
+                              parameters=parameters,
+                              command=str(task))
+
+        return wrapper
+
+    def _create_task(self):
+        print("DOING THE ORIGINAL PLOT - TEST")
+        task_args = {'vis': self._caltable,
+                     'xaxis': self._xaxis,
+                     'yaxis': self._yaxis,
+                     'showgui': False,
+                     'clearplots': True, #already true
+                     'spw': str(self._spw),
+                     'antenna': self._ant,
+#                     'plotfile': self._figfile, # Necessary to remove
+                     'plotrange': self._plotrange,
+                     'coloraxis': self._coloraxis,
+                     'title': self._title,
+                     'plotindex': 0, # ADDED
+                     'customsymbol': True, #deubgging
+                     'symbolshape': 'diamond', #debugging
+                     'symbolsize': 65} #debugging
+
+        return casa_tasks.plotms(**task_args)
+
+    def _create_overplot_task(self, plotfile): # ADDED
+        print("DOING THE OVERPLOT")
+        task_args = {'vis': self._caltable,
+                    'xaxis': self._xaxis,
+                    'yaxis': self._yaxis,
+                    'showgui': False,
+                    'spw': str(self._spw),
+                    'antenna': self._ant,
+                    'plotfile': self._figfile,
+                    'plotrange': self._plotrange,
+                    'coloraxis': 'spw', #debugging, should be returned to self._coloraxis
+                    'title': self._title,
+                    'plotindex': 1, # ADDED
+                    'plotfile': plotfile, # ADDED
+                    'clearplots': False, # ADDED
+                    'symbolfill': 'mesh1', #debugging
+                    'symbolshape': 'circle',
+                    'customsymbol': True} # debugging
+        return casa_tasks.plotms(**task_args)
+
 class PlotbandpassLeaf(object):
     """
     Class to execute plotbandpass and return a plot wrapper. It passes the spw
@@ -525,7 +678,7 @@ class SpwPolComposite(LeafComposite):
 
 class AntSpwPolComposite(LeafComposite):
     """
-    Create a PlotLeaf for each antenna, spw and polarization in the caltable.
+    Create a PlotLeaf for each antenna, spw, and polarization in the caltable.
     """
     leaf_class = None
 
@@ -547,6 +700,9 @@ class PlotmsCalAntComposite(AntComposite):
 class PlotmsCalSpwComposite(SpwComposite):
     leaf_class = PlotmsCalLeaf
 
+# The only modification below is to the leaf class
+class PlotmsCalSpwComposite2(SpwComposite):
+    leaf_class = PlotmsMultiCalLeaf #Updated!
 
 class PlotmsCalAntSpwComposite(AntSpwComposite):
     leaf_class = PlotmsCalSpwComposite
@@ -579,7 +735,7 @@ class PlotbandpassSpwPolComposite(SpwPolComposite):
 class PlotbandpassAntSpwPolComposite(AntSpwPolComposite):
     leaf_class = PlotbandpassSpwPolComposite
 
-
+# Use in _this file_ 
 class CaltableWrapperFactory(object):
     @staticmethod
     def from_caltable(filename, gaincalamp=False):
@@ -656,7 +812,7 @@ class CaltableWrapperFactory(object):
             return CaltableWrapper(path, data, time_matplotlib, antenna1, spw,
                                    scan)
 
-
+# Used _in this file_ 
 class CaltableWrapper(object):
     @staticmethod
     def from_caltable(filename):
@@ -711,7 +867,7 @@ class CaltableWrapper(object):
         # create new object for the filtered data
         return CaltableWrapper(self.filename, data, time, antenna, spw, scan)
 
-
+# Used
 class PhaseVsBaselineData(object):
     def __init__(self, data, ms, corr_id, refant_id):
         # While it is possible to do so, we shouldn't calculate statistics for
@@ -887,7 +1043,7 @@ class PhaseVsBaselineData(object):
         abs_offset = numpy.ma.abs(self.offsets_from_median)
         return numpy.ma.median(abs_offset)
 
-
+# Used
 class XYData(object):
     def __init__(self, delegate, x_axis, y_axis):
         self.__delegate = delegate
@@ -926,7 +1082,7 @@ class XYData(object):
     def y(self):
         return getattr(self.__delegate, self.__y_axis)
 
-
+# Used
 class DataRatio(object):
     def __init__(self, before, after):
         # test symmetric differences to find data selection errors
@@ -997,12 +1153,12 @@ class DataRatio(object):
             return None
         return before / after
 
-
+# Used
 class NullScoreFinder(object):
     def get_score(self, *args, **kwargs):
         return None
 
-
+# not used? no search results
 class PlotBase(object):
     def get_symbol_and_colour(self, pol, state='BEFORE'):
         """
