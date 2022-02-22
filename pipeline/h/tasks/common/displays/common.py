@@ -349,6 +349,7 @@ class PlotmsMultiCalLeaf(object):
             # Could also move flow of control and/or check into the create task function, but it might return a list of tasks to execute :) 
             if len(self._caltable) > 1: 
                 try:
+                    # next up, remove all references to the original task in here for overplotting and try without...
                     task.execute(dry_run=False)
                     overplot_tasks = self._create_overplot_task() 
                     try:
@@ -411,19 +412,21 @@ class PlotmsMultiCalLeaf(object):
         task_list = []
 
         for n, caltable in enumerate(self._caltable): 
+            # for n=0, do the original plot... this is already happening :)
             print("DOING THE OVERPLOT, {}".format(n))
             task_args = {key: val for key, val in self.task_args.items() if key != 'plotfile'} # needed
             task_args['vis'] = caltable
             task_args['plotindex'] = n  # needed 
             task_args['clearplots'] = False # needed
 
-            task_args['coloraxis'] = color_axis[n % len(self._caltable)] #TODO: off by one error here? # debugging
-            task_args['symbolfill'] = symbol_fill[n % len(self._caltable)] #'mesh1' # debugging 
-            task_args['symbolshape'] = symbol_array[n % len(self._caltable)] # debugging
+            task_args['coloraxis'] = color_axis[n % (len(color_axis) - 1)] # debugging
+            task_args['symbolfill'] = symbol_fill[n % (len(symbol_fill) - 1)]  # debugging 
+            task_args['symbolshape'] = symbol_array[n % (len(symbol_array) - 1)] # debugging
+            # task_args['symbolsize'] = symbol_size[n % (len(symbol_size - 1))]
 
             task_args['customsymbol'] = True # debugging
 
-            if n == (len(self._caltable) - 1 ): 
+            if n == (len(self._caltable) - 1): 
                 task_args['plotfile'] = self._figfile 
 
             print("overplot ended up with for task_args", task_args)
