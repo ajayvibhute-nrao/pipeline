@@ -262,7 +262,7 @@ class PlotmsMultiCalLeaf(object):
         self._result = result
 
         self._calapp = calapp
-        self._caltable = [calapp.gaintable, calapp.gaintable]
+        self._caltable = [calapp.gaintable, calapp.gaintable, calapp.gaintable, calapp.gaintable, calapp.gaintable] #n=5
         self._vis = calapp.vis
 
         self._xaxis = xaxis
@@ -350,12 +350,12 @@ class PlotmsMultiCalLeaf(object):
             if len(self._caltable) > 1: 
                 try:
                     task.execute(dry_run=False)
-                    overplot_task = self._create_overplot_task() 
-
+                    overplot_tasks = self._create_overplot_task() 
                     try:
-                        overplot_task.execute(dry_run=False)
+                        for task in overplot_tasks:
+                            task.execute(dry_run=False)
                     except Exception as ex: 
-                        LOG.error('FAIL: Could not create overplotted plot %s' % self._figfile)
+                        LOG.error('FAIL: Could not create overplotted plot %s' % self._figfile) #TODO: need to update
                         LOG.exception(ex)
                         return None
                 except Exception as ex:
@@ -365,7 +365,6 @@ class PlotmsMultiCalLeaf(object):
             else: 
                 try:
                     task.execute(dry_run=False)
-                    overplot_task = self._create_overplot_task() 
                 except Exception as ex:
                     LOG.error('Could not create plot %s' % self._figfile)
                     LOG.exception(ex)
@@ -390,7 +389,7 @@ class PlotmsMultiCalLeaf(object):
     def _create_task(self):
         print("DOING THE FIRST PLOT")
         if(len(self._caltable) > 1): 
-            task_args = {key:       val for key, val in self.task_args.items() if key != 'plotfile'} # needed
+            task_args = {key: val for key, val in self.task_args.items() if key != 'plotfile'} # needed
             task_args['vis'] = self._caltable[0]
             task_args['plotindex'] = 0 # needed
             task_args['customsymbol'] = True # only for debugging
@@ -405,20 +404,35 @@ class PlotmsMultiCalLeaf(object):
         return casa_tasks.plotms(**task_args)
 
     def _create_overplot_task(self): # ADDED
-        print("DOING THE OVERPLOT")
-        task_args =  {key: value for key, value in self.task_args.items()} # needed
-        task_args['vis'] = self._caltable[1]
-        task_args['plotindex'] = 1  # needed 
-        task_args['clearplots'] = False # needed
+        symbol_array = ['autoscaling', 'circle', 'square', 'diamond', 'pixel'] #, ’nosymbol’]
+        symbol_fill = ['fill', 'mesh1', 'mesh2', 'mesh3']#, 'nofill'] 
+        color_axis = ['spw', 'time', 'intent']
+        symbol_size = [65, 20, 12, 5]
+        task_list = []
 
-        task_args['coloraxis'] = 'spw' # debugging
-        task_args['symbolfill'] = 'mesh1' # debugging 
-        task_args['symbolshape'] = 'circle'# debugging
-        task_args['customsymbol'] = True # debugging
+        for n, caltable in enumerate(self._caltable): 
+            print("DOING THE OVERPLOT, {}".format(n))
+            task_args = {key: val for key, val in self.task_args.items() if key != 'plotfile'} # needed
+            task_args['vis'] = caltable
+            task_args['plotindex'] = n  # needed 
+            task_args['clearplots'] = False # needed
 
-        print("overplot ended up with for task_args", task_args)
+            task_args['coloraxis'] = color_axis[n % len(self._caltable)] #TODO: off by one error here? # debugging
+            task_args['symbolfill'] = symbol_fill[n % len(self._caltable)] #'mesh1' # debugging 
+            task_args['symbolshape'] = symbol_array[n % len(self._caltable)] # debugging
 
-        return casa_tasks.plotms(**task_args)
+            task_args['customsymbol'] = True # debugging
+
+            if n == (len(self._caltable) - 1 ): 
+                task_args['plotfile'] = self._figfile 
+
+            print("overplot ended up with for task_args", task_args)
+            print("number, {}".format(n))
+            task_list.append(casa_tasks.plotms(**task_args))
+
+        return task_list 
+
+#        return casa_tasks.plotms(**task_args)
 
 class PlotbandpassLeaf(object):
     """
