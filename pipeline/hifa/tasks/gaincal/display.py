@@ -68,14 +68,18 @@ class GaincalSummaryChart2(object):
         # PIPE-390: Need to handle cases when more than one caltables should be
         # plotted to accomplish calmode and intent selection (e.g., multiple SpectralSpec)
         print("length of calapps list {}".format(len(selected)))
-        for calapp in selected:
-            # Take ant from calapp.
-            ant = calapp.antenna
-            # request plots per spw, overlaying all antennas
-            plot_cls = common.PlotmsCalSpwComposite2(context, result, calapp,
-                                                    xaxis=xaxis, yaxis=yaxis, ant=ant,
-                                                    plotrange=plotrange, coloraxis=coloraxis)
-            plotters.append(plot_cls)
+        temp_selected = [selected[0], selected[0], selected[0], selected[0], selected[0]]
+        print("new length of calapps list {}".format(len(temp_selected)))
+        # could be grouped like lists-of-lists
+#        for calapp in temp_selected:
+        # Take ant from calapp.
+        ant = temp_selected[0].antenna
+        # request plots per spw, overlaying all antennas
+        print("length of calapps in GaincalSummaryChart2", temp_selected)
+        plot_cls = common.PlotmsCalSpwComposite2(context, result, temp_selected,
+                                                xaxis=xaxis, yaxis=yaxis, ant=ant,
+                                                plotrange=plotrange, coloraxis=coloraxis)
+        plotters.append(plot_cls)
 
         self.plotters = plotters
         

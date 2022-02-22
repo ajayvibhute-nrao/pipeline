@@ -262,14 +262,30 @@ class PlotmsMultiCalLeaf(object):
         self._result = result
 
         self._calapp = calapp
-        self._caltable = [calapp.gaintable, calapp.gaintable, calapp.gaintable, calapp.gaintable, calapp.gaintable] #n=5
-        self._vis = calapp.vis
+#        self._caltable = [calapp.gaintable, calapp.gaintable, calapp.gaintable, calapp.gaintable, calapp.gaintable] #n=5
+        if isinstance(calapp, list):
+            self._caltable = [cal.gaintable for cal in calapp]
+            print("it's a list")
+            print(self._caltable)
+        else: 
+            self._caltable = calapp.gaintable
+
+        # TODO: push into loop? 
+        if isinstance(calapp, list):
+            self._vis = calapp[0].vis
+        else:
+            self._vis = calapp.vis
 
         self._xaxis = xaxis
         self._yaxis = yaxis
 
         self._spw = spw
-        self._intent = calapp.intent
+
+        # TODO: push into loop? 
+        if isinstance(calapp, list):
+            self._intent = calapp[0].intent
+        else:
+            self._intent = calapp.intent
 
         # use antenna name rather than ID if possible
         if ant != '':
@@ -289,7 +305,6 @@ class PlotmsMultiCalLeaf(object):
         if ant:
             self._title += ' ant {}'.format(', '.join(ant.split(',')))
 
-        # in here or outside of class?
         self.task_args = {'vis': self._caltable,
                      'xaxis': self._xaxis,
                      'yaxis': self._yaxis,
@@ -297,23 +312,23 @@ class PlotmsMultiCalLeaf(object):
                      'clearplots': True,
                      'spw': str(self._spw),
                      'antenna': self._ant,
-                     'plotfile': self._figfile, # Necessary to remove for overplot
+                     'plotfile': self._figfile, # Necessary to remove for overplotting
                      'plotrange': self._plotrange,
                      'coloraxis': self._coloraxis,
                      'title': self._title}
-#                     'plotindex': 0, # 
-#                     'customsymbol': True, #deubgging
-#                     'symbolshape': 'diamond', #debugging
-#                     'symbolsize': 65} #debugging
-        
 
     def plot(self):
         plots = [self._get_plot_wrapper()]
         return [p for p in plots if p is not None]
 
     def _get_figfile(self):
+        if isinstance(self._calapp, list): 
+            caltable = os.path.basename(self._calapp[0].gaintable)
+        else:
+            caltable = os.path.basename(self._calapp.gaintable)
+
         fileparts = {
-            'caltable': os.path.basename(self._calapp.gaintable),
+            'caltable': caltable,
             'x': self._xaxis,
             'y': self._yaxis,
             'spw': '' if self._spw == '' else 'spw%0.2d-' % int(self._spw),
@@ -343,7 +358,7 @@ class PlotmsMultiCalLeaf(object):
             LOG.trace('Creating new plot: %s' % self._figfile)
             # TODO: Could also move flow of control and/or check into the create task function (so there is only one task function), 
             # but it might need to  return a list of tasks to execute :) 
-            if len(self._caltable) > 1: 
+            if isinstance(self._caltable, list) and len(self._caltable) > 1: 
                 overplot_tasks = self._create_overplot_task() 
                 try:
                     for task in overplot_tasks:
@@ -603,14 +618,21 @@ class SpwComposite(LeafComposite):
 
     def __init__(self, context, result, calapp, xaxis, yaxis, ant='', pol='',
                  **kwargs):
-        with casa_tools.TableReader(calapp.gaintable) as tb:
+
+        if isinstance(calapp, list): 
+            print("Calapp still a list in SpwComposite:", calapp)
+            calapp_temp = calapp[0]
+        else: 
+            calapp_temp = calapp 
+
+        with casa_tools.TableReader(calapp_temp.gaintable) as tb:
             table_spws = set(tb.getcol('SPECTRAL_WINDOW_ID'))
 
         caltable_spws = [int(spw) for spw in table_spws]
         children = [self.leaf_class(context, result, calapp, xaxis, yaxis,
                                     spw=spw, ant=ant, pol=pol, **kwargs)
                     for spw in caltable_spws]
-        super(SpwComposite, self).__init__(children)
+        super().__init__(children)
 
 
 class SpwAntComposite(LeafComposite):
