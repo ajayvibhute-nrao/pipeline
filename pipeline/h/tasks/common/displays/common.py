@@ -335,32 +335,21 @@ class PlotmsMultiCalLeaf(object):
         return os.path.join(self._context.report_dir, 'stage%s' % self._result.stage_number, png)
 
     def _get_plot_wrapper(self):
-        # some kind of conditional -- e.g. if overplot caltables, if > 1 caltables at this point, etc...         
-        # if False, just create task
-        # if True, create caltable plot and overplotted caltable plot
-        # self._create_overplotted_task (returns a tuple, first plot, second plot) # Do we want/need this to be extensible to multiple, n, overplots? Probably eventually. 
         # self._create_overplotted_task can create and return n tasks (for now, n=2), all of which should be run, in order. This is necessary to get the plots working as expected. 
-        # Do these have enough in comman that there is a generic way I can go from the _get_plot_wrapper or _create_task to the overplotted version? If so
-
+        # Do these have enough in comman that there is a generic way I can go from the _get_plot_wrapper or _create_task to the overplotted version?
         task = self._create_task()
 
         if not os.path.exists(self._figfile):
             LOG.trace('Creating new plot: %s' % self._figfile)
-            # Could also move flow of control and/or check into the create task function, but it might return a list of tasks to execute :) 
+            # TODO: Could also move flow of control and/or check into the create task function (so there is only one task function), 
+            # but it might need to  return a list of tasks to execute :) 
             if len(self._caltable) > 1: 
+                overplot_tasks = self._create_overplot_task() 
                 try:
-                    # next up, remove all references to the original task in here for overplotting and try without...
-                    task.execute(dry_run=False)
-                    overplot_tasks = self._create_overplot_task() 
-                    try:
-                        for task in overplot_tasks:
-                            task.execute(dry_run=False)
-                    except Exception as ex: 
-                        LOG.error('FAIL: Could not create overplotted plot %s' % self._figfile) #TODO: need to update
-                        LOG.exception(ex)
-                        return None
-                except Exception as ex:
-                    LOG.error('Could not create plot %s' % self._figfile)
+                    for task in overplot_tasks:
+                        task.execute(dry_run=False)
+                except Exception as ex: 
+                    LOG.error('FAIL: Could not create overplotted plot %s' % self._figfile) #TODO: need to update
                     LOG.exception(ex)
                     return None
             else: 
@@ -389,26 +378,27 @@ class PlotmsMultiCalLeaf(object):
 
     def _create_task(self):
         print("DOING THE FIRST PLOT")
-        if(len(self._caltable) > 1): 
-            task_args = {key: val for key, val in self.task_args.items() if key != 'plotfile'} # needed
-            task_args['vis'] = self._caltable[0]
-            task_args['plotindex'] = 0 # needed
-            task_args['customsymbol'] = True # only for debugging
-            task_args['symbolshape'] = 'diamond' # only for debugging
-            task_args['symbolsize'] = 65 # only for debugging
+        # TODO: could just have this fn always return a list of tasks. Prob try both and get opinion
+        # if(len(self._caltable) > 1): 
+        #     task_args = {key: val for key, val in self.task_args.items() if key != 'plotfile'} # needed
+        #     task_args['vis'] = self._caltable[0]
+        #     task_args['plotindex'] = 0 # needed
+        #     task_args['customsymbol'] = True # only for debugging
+        #     task_args['symbolshape'] = 'diamond' # only for debugging
+        #     task_args['symbolsize'] = 65 # only for debugging
 
-            print("we ended up with:", task_args)
-        else: 
-            task_args = self.task_args
-            print("one caltable", task_args)
+        #     print("we ended up with:", task_args)
+        # else: 
+        task_args = self.task_args
+        print("one caltable", task_args)
 
         return casa_tasks.plotms(**task_args)
 
     def _create_overplot_task(self): # ADDED
-        symbol_array = ['autoscaling', 'circle', 'square', 'diamond', 'pixel'] #, ’nosymbol’]
+        symbol_array = ['diamond', 'circle', 'square', 'pixel'] #, ’nosymbol’, 'autoscaling]
         symbol_fill = ['fill', 'mesh1', 'mesh2', 'mesh3']#, 'nofill'] 
-        color_axis = ['spw', 'time', 'intent']
-        symbol_size = [65, 20, 12, 5]
+        color_axis = [self._coloraxis, 'spw', 'time', 'intent', self._coloraxis]
+        symbol_size = [65, 20, 12, 10, 5]
         task_list = []
 
         for n, caltable in enumerate(self._caltable): 
@@ -419,13 +409,14 @@ class PlotmsMultiCalLeaf(object):
             task_args['plotindex'] = n  # needed 
             task_args['clearplots'] = False # needed
 
-            task_args['coloraxis'] = color_axis[n % (len(color_axis) - 1)] # debugging
-            task_args['symbolfill'] = symbol_fill[n % (len(symbol_fill) - 1)]  # debugging 
-            task_args['symbolshape'] = symbol_array[n % (len(symbol_array) - 1)] # debugging
-            # task_args['symbolsize'] = symbol_size[n % (len(symbol_size - 1))]
+            task_args['coloraxis'] = color_axis[n % len(color_axis)] # debugging
+            task_args['symbolfill'] = symbol_fill[n % len(symbol_fill)]  # debugging 
+            task_args['symbolshape'] = symbol_array[n % len(symbol_array)] # debugging
+            task_args['symbolsize'] = symbol_size[n % len(symbol_size)] #debugging
 
             task_args['customsymbol'] = True # debugging
 
+            # plotfile must be specified for only the last plotms command
             if n == (len(self._caltable) - 1): 
                 task_args['plotfile'] = self._figfile 
 
