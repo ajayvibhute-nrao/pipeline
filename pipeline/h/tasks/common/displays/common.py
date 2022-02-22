@@ -22,7 +22,7 @@ LOG = infrastructure.get_logger(__name__)
 
 COLSHAPE_FORMAT = re.compile(r'\[(?P<num_pols>\d+), (?P<num_rows>\d+)\]')
 
-
+# TODO: how to handle thsi one? 
 class PlotbandpassDetailBase(object):
     def __init__(self, context, result, xaxis, yaxis, **kwargs):
         # identify the bandpass solution for the target
@@ -135,7 +135,11 @@ class PlotbandpassDetailBase(object):
     def plot(self):
         pass
 
-
+# class ParentLeaf: 
+# """ class for the sole purpose of defining the interface of leaf classes (ABC, do not implement this) to add overplotting capabilities """
+#  _get_plot_wrapper() or _create_task()
+# 
+# 
 class PlotmsCalLeaf(object):
     """
     Class to execute plotms and return a plot wrapper. It passes the spw and
@@ -258,7 +262,7 @@ class PlotmsMultiCalLeaf(object):
         self._result = result
 
         self._calapp = calapp
-        self._caltable = calapp.gaintable
+        self._caltable = [calapp.gaintable, calapp.gaintable]
         self._vis = calapp.vis
 
         self._xaxis = xaxis
@@ -284,6 +288,24 @@ class PlotmsMultiCalLeaf(object):
             self._title += ' spw {}'.format(spw)
         if ant:
             self._title += ' ant {}'.format(', '.join(ant.split(',')))
+
+        # in here or outside of class?
+        self.task_args = {'vis': self._caltable,
+                     'xaxis': self._xaxis,
+                     'yaxis': self._yaxis,
+                     'showgui': False,
+                     'clearplots': True,
+                     'spw': str(self._spw),
+                     'antenna': self._ant,
+                     'plotfile': self._figfile, # Necessary to remove for overplot
+                     'plotrange': self._plotrange,
+                     'coloraxis': self._coloraxis,
+                     'title': self._title}
+#                     'plotindex': 0, # 
+#                     'customsymbol': True, #deubgging
+#                     'symbolshape': 'diamond', #debugging
+#                     'symbolsize': 65} #debugging
+        
 
     def plot(self):
         plots = [self._get_plot_wrapper()]
@@ -324,23 +346,30 @@ class PlotmsMultiCalLeaf(object):
 
         if not os.path.exists(self._figfile):
             LOG.trace('Creating new plot: %s' % self._figfile)
-            try:
-                print("THIS IS")
-                task.execute(dry_run=False)
-                print("WHY")
-                overplot_task = self._create_overplot_task(self._figfile) #TODO: doesn't need to be passed, same class. leave as pass-in for now.
+            # Could also move flow of control and/or check into the create task function, but it might return a list of tasks to execute :) 
+            if len(self._caltable) > 1: 
                 try:
-                     print("ZEE")
-                     overplot_task.execute(dry_run=False)
-                except Exception as ex: 
-                     print("EXCEPT")
-                     LOG.error('FAIL: Could not create overplotted plot %s' % self._figfile)
-                     LOG.exception(ex)
-                     return None
-            except Exception as ex:
-                LOG.error('Could not create plot %s' % self._figfile)
-                LOG.exception(ex)
-                return None
+                    task.execute(dry_run=False)
+                    overplot_task = self._create_overplot_task() 
+
+                    try:
+                        overplot_task.execute(dry_run=False)
+                    except Exception as ex: 
+                        LOG.error('FAIL: Could not create overplotted plot %s' % self._figfile)
+                        LOG.exception(ex)
+                        return None
+                except Exception as ex:
+                    LOG.error('Could not create plot %s' % self._figfile)
+                    LOG.exception(ex)
+                    return None
+            else: 
+                try:
+                    task.execute(dry_run=False)
+                    overplot_task = self._create_overplot_task() 
+                except Exception as ex:
+                    LOG.error('Could not create plot %s' % self._figfile)
+                    LOG.exception(ex)
+                    return None
 
         parameters = {'vis': os.path.basename(self._vis),
                       'caltable': self._caltable}
@@ -359,43 +388,36 @@ class PlotmsMultiCalLeaf(object):
         return wrapper
 
     def _create_task(self):
-        print("DOING THE ORIGINAL PLOT - TEST")
-        task_args = {'vis': self._caltable,
-                     'xaxis': self._xaxis,
-                     'yaxis': self._yaxis,
-                     'showgui': False,
-                     'clearplots': True, #already true
-                     'spw': str(self._spw),
-                     'antenna': self._ant,
-#                     'plotfile': self._figfile, # Necessary to remove
-                     'plotrange': self._plotrange,
-                     'coloraxis': self._coloraxis,
-                     'title': self._title,
-                     'plotindex': 0, # ADDED
-                     'customsymbol': True, #deubgging
-                     'symbolshape': 'diamond', #debugging
-                     'symbolsize': 65} #debugging
+        print("DOING THE FIRST PLOT")
+        if(len(self._caltable) > 1): 
+            task_args = {key:       val for key, val in self.task_args.items() if key != 'plotfile'} # needed
+            task_args['vis'] = self._caltable[0]
+            task_args['plotindex'] = 0 # needed
+            task_args['customsymbol'] = True # only for debugging
+            task_args['symbolshape'] = 'diamond' # only for debugging
+            task_args['symbolsize'] = 65 # only for debugging
+
+            print("we ended up with:", task_args)
+        else: 
+            task_args = self.task_args
+            print("one caltable", task_args)
 
         return casa_tasks.plotms(**task_args)
 
-    def _create_overplot_task(self, plotfile): # ADDED
+    def _create_overplot_task(self): # ADDED
         print("DOING THE OVERPLOT")
-        task_args = {'vis': self._caltable,
-                    'xaxis': self._xaxis,
-                    'yaxis': self._yaxis,
-                    'showgui': False,
-                    'spw': str(self._spw),
-                    'antenna': self._ant,
-                    'plotfile': self._figfile,
-                    'plotrange': self._plotrange,
-                    'coloraxis': 'spw', #debugging, should be returned to self._coloraxis
-                    'title': self._title,
-                    'plotindex': 1, # ADDED
-                    'plotfile': plotfile, # ADDED
-                    'clearplots': False, # ADDED
-                    'symbolfill': 'mesh1', #debugging
-                    'symbolshape': 'circle',
-                    'customsymbol': True} # debugging
+        task_args =  {key: value for key, value in self.task_args.items()} # needed
+        task_args['vis'] = self._caltable[1]
+        task_args['plotindex'] = 1  # needed 
+        task_args['clearplots'] = False # needed
+
+        task_args['coloraxis'] = 'spw' # debugging
+        task_args['symbolfill'] = 'mesh1' # debugging 
+        task_args['symbolshape'] = 'circle'# debugging
+        task_args['customsymbol'] = True # debugging
+
+        print("overplot ended up with for task_args", task_args)
+
         return casa_tasks.plotms(**task_args)
 
 class PlotbandpassLeaf(object):
