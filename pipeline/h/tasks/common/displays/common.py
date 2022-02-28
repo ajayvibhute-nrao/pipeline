@@ -260,32 +260,28 @@ class PlotmsMultiCalLeaf(object):
     def __init__(self, context, result, calapp, xaxis, yaxis, spw='', ant='', pol='', plotrange=[], coloraxis=''):
         self._context = context
         self._result = result
-
-        self._calapp = calapp
-#        self._caltable = [calapp.gaintable, calapp.gaintable, calapp.gaintable, calapp.gaintable, calapp.gaintable] #n=5
-        if isinstance(calapp, list):
-            self._caltable = [cal.gaintable for cal in calapp]
-            print("it's a list")
-            print(self._caltable)
-        else: 
-            self._caltable = calapp.gaintable
-
-        # TODO: push into loop? 
-        if isinstance(calapp, list):
-            self._vis = calapp[0].vis
-        else:
-            self._vis = calapp.vis
-
         self._xaxis = xaxis
         self._yaxis = yaxis
-
         self._spw = spw
+        self._plotrange = plotrange
+        self._coloraxis = coloraxis
 
-        # TODO: push into loop? 
-        if isinstance(calapp, list):
-            self._intent = calapp[0].intent
-        else:
-            self._intent = calapp.intent
+        # TODO: might want to change approach here, but for now, make this a list if it doesn't come in as a list. After all, we're in Plotms\emph{Multi}CalLeaf.
+        if not isinstance(calapp, list): 
+            print("Calapp didn't come in as a list, so making it a list")
+            calapp = [calapp]
+
+        # These are lists: 
+        self._calapp = calapp
+#        Old way this was working for tests: self._caltable = [calapp.gaintable, calapp.gaintable, calapp.gaintable, calapp.gaintable, calapp.gaintable] #n=5
+        self._caltable = [cal.gaintable for cal in calapp] # other things do not expect to be a list
+
+        # TODO: Ask: is it reasonable to assume plot all comes from the same ms? I assumed so. 
+        self._vis = self._calapp[0].vis #[cal.vis for cal in calapp] # other things do not expect to be a list, ALSO can we assume 1 vis at this point? 
+#        if isinstance(calapp, list):
+        self._intent = ",".join([cal.intent for cal in self._calapp]) #calapp[0].intent
+#        else:
+#            self._intent = calapp.intent
 
         # use antenna name rather than ID if possible
         if ant != '':
@@ -296,8 +292,6 @@ class PlotmsMultiCalLeaf(object):
         self._ant = ant
 
         self._figfile = self._get_figfile()
-        self._plotrange = plotrange
-        self._coloraxis = coloraxis
 
         self._title = "{}".format(os.path.basename(self._vis).split('.')[0])
         if spw:
@@ -305,11 +299,12 @@ class PlotmsMultiCalLeaf(object):
         if ant:
             self._title += ' ant {}'.format(', '.join(ant.split(',')))
 
-        self.task_args = {'vis': self._caltable,
+        #TODO: is this still needed? Design changed since this was added.
+        self.task_args = {'vis': self._caltable[0], # this changes for each caltable... 
                      'xaxis': self._xaxis,
                      'yaxis': self._yaxis,
                      'showgui': False,
-                     'clearplots': True,
+                     'clearplots': True,  # Needed for first one, or not? 
                      'spw': str(self._spw),
                      'antenna': self._ant,
                      'plotfile': self._figfile, # Necessary to remove for overplotting
@@ -322,10 +317,16 @@ class PlotmsMultiCalLeaf(object):
         return [p for p in plots if p is not None]
 
     def _get_figfile(self):
-        if isinstance(self._calapp, list): 
-            caltable = os.path.basename(self._calapp[0].gaintable)
+#        if isinstance(self._calapp, list): 
+        # TODO: is it better to include mutliple caltable names in here if it is a list? Pretty much will always exceed filename length and get replaced with hash
+        # is it better to just have it include the first caltable name? 
+        if len(self._calapp) > 1:
+            caltable = ""
+            for cal in self._calapp: 
+                caltable = caltable + "_" + os.path.basename(cal.gaintable)
         else:
-            caltable = os.path.basename(self._calapp.gaintable)
+        # Working backup 
+            caltable = os.path.basename(self._calapp[0].gaintable)
 
         fileparts = {
             'caltable': caltable,
@@ -352,31 +353,30 @@ class PlotmsMultiCalLeaf(object):
     def _get_plot_wrapper(self):
         # self._create_overplotted_task can create and return n tasks (for now, n=2), all of which should be run, in order. This is necessary to get the plots working as expected. 
         # Do these have enough in comman that there is a generic way I can go from the _get_plot_wrapper or _create_task to the overplotted version?
-        task = self._create_task()
-
+#        task = self._create_task()
+        overplot_tasks = self._create_overplot_task() 
         if not os.path.exists(self._figfile):
             LOG.trace('Creating new plot: %s' % self._figfile)
             # TODO: Could also move flow of control and/or check into the create task function (so there is only one task function), 
             # but it might need to  return a list of tasks to execute :) 
-            if isinstance(self._caltable, list) and len(self._caltable) > 1: 
-                overplot_tasks = self._create_overplot_task() 
-                try:
-                    for task in overplot_tasks:
-                        task.execute(dry_run=False)
-                except Exception as ex: 
-                    LOG.error('FAIL: Could not create overplotted plot %s' % self._figfile) #TODO: need to update
-                    LOG.exception(ex)
-                    return None
-            else: 
-                try:
+          #  if isinstance(self._caltable, list) and len(self._caltable) > 1: 
+            try:
+                for task in overplot_tasks:
                     task.execute(dry_run=False)
-                except Exception as ex:
-                    LOG.error('Could not create plot %s' % self._figfile)
-                    LOG.exception(ex)
-                    return None
+            except Exception as ex: 
+                LOG.error('FAIL: Could not create overplotted plot %s' % self._figfile)
+                LOG.exception(ex)
+                return None
+            # else: 
+            #     try:
+            #         task.execute(dry_run=False)
+            #     except Exception as ex:
+            #         LOG.error('Could not create plot %s' % self._figfile)
+            #         LOG.exception(ex)
+            #         return None
 
         parameters = {'vis': os.path.basename(self._vis),
-                      'caltable': self._caltable}
+                      'caltable': ",".join(self._caltable)} #self._caltable}
 
         for attr in ['spw', 'ant', 'intent']:
             val = getattr(self, '_%s' % attr)
@@ -387,27 +387,27 @@ class PlotmsMultiCalLeaf(object):
                               x_axis=self._xaxis,
                               y_axis=self._yaxis,
                               parameters=parameters,
-                              command=str(task))
+                              command=''.join(map(str, overplot_tasks))) #TODO: might fail, if so, use above! 
 
         return wrapper
 
-    def _create_task(self):
-        print("DOING THE FIRST PLOT")
-        # TODO: could just have this fn always return a list of tasks. Prob try both and get opinion
-        # if(len(self._caltable) > 1): 
-        #     task_args = {key: val for key, val in self.task_args.items() if key != 'plotfile'} # needed
-        #     task_args['vis'] = self._caltable[0]
-        #     task_args['plotindex'] = 0 # needed
-        #     task_args['customsymbol'] = True # only for debugging
-        #     task_args['symbolshape'] = 'diamond' # only for debugging
-        #     task_args['symbolsize'] = 65 # only for debugging
+    # def _create_task(self):
+    #     print("DOING THE FIRST PLOT")
+    #     # TODO: could just have this fn always return a list of tasks. Prob try both and get opinion
+    #     # if(len(self._caltable) > 1): 
+    #     #     task_args = {key: val for key, val in self.task_args.items() if key != 'plotfile'} # needed
+    #     #     task_args['vis'] = self._caltable[0]
+    #     #     task_args['plotindex'] = 0 # needed
+    #     #     task_args['customsymbol'] = True # only for debugging
+    #     #     task_args['symbolshape'] = 'diamond' # only for debugging
+    #     #     task_args['symbolsize'] = 65 # only for debugging
 
-        #     print("we ended up with:", task_args)
-        # else: 
-        task_args = self.task_args
-        print("one caltable", task_args)
+    #     #     print("we ended up with:", task_args)
+    #     # else: 
+    #     task_args = self.task_args
+    #     print("one caltable", task_args)
 
-        return casa_tasks.plotms(**task_args)
+    #     return casa_tasks.plotms(**task_args)
 
     def _create_overplot_task(self): # ADDED
         symbol_array = ['diamond', 'circle', 'square', 'pixel'] #, ’nosymbol’, 'autoscaling]
