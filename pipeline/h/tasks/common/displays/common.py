@@ -135,11 +135,7 @@ class PlotbandpassDetailBase(object):
     def plot(self):
         pass
 
-# class ParentLeaf: 
-# """ class for the sole purpose of defining the interface of leaf classes (ABC, do not implement this) to add overplotting capabilities """
-#  _get_plot_wrapper() or _create_task()
-# 
-# 
+
 class PlotmsCalLeaf(object):
     """
     Class to execute plotms and return a plot wrapper. It passes the spw and

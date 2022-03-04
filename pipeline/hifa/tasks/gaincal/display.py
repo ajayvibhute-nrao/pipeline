@@ -44,8 +44,6 @@ class GaincalSummaryChart(object):
             plot_wrappers.extend(plot_cls.plot())
         return plot_wrappers
 
-# Main update(s) are to artifically increase length of input list and also select one antenna since 
-# "base assumption" here to is to pick one antenna. 
 
 class GaincalMultiSummaryChart(object):
     """
@@ -152,7 +150,7 @@ class GaincalPhaseVsTimeSummaryChart(GaincalSummaryChart):
         super(GaincalPhaseVsTimeSummaryChart, self).__init__(
             context, result, calapps, intent, xaxis='time', yaxis='phase', plotrange=[0, 0, -180, 180],
             coloraxis='antenna1')
-# NEW
+
 class GaincalMultiPhaseVsTimeSummaryChart(GaincalMultiSummaryChart):
     """
     Create a phase vs time plot for each spw, overplotting by antenna.
