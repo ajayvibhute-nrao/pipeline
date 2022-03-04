@@ -44,8 +44,10 @@ class GaincalSummaryChart(object):
             plot_wrappers.extend(plot_cls.plot())
         return plot_wrappers
 
-# This has no modifications as of now, just a simple copy
-class GaincalSummaryChart2(object):
+# Main update(s) are to artifically increase length of input list and also select one antenna since 
+# "base assumption" here to is to pick one antenna. 
+
+class GaincalMultiSummaryChart(object):
     """
     Base class for executing plotms per spw
     """
@@ -61,22 +63,26 @@ class GaincalSummaryChart2(object):
 
         # identify the phase-only solution for the target
         selected = [c for c in calapps
-                    if (intent in c.intent or c.intent == '') 
-                    and calmode == utils.get_origin_input_arg(c, 'calmode')]
+                    if (True in [intent in c.intent for intent in intent.split(",")] or c.intent == '') and
+                    calmode == utils.get_origin_input_arg(c, 'calmode')]
+
+        # print calapp info for debug purposes
+        for c in calapps:
+            print("calapp:", c)
+            print("intent: {}".format(c.intent))           
+            print("calmode: {}".format(utils.get_origin_input_arg(c, 'calmode')))
 
         plotters = []
         # PIPE-390: Need to handle cases when more than one caltables should be
         # plotted to accomplish calmode and intent selection (e.g., multiple SpectralSpec)
-        print("length of calapps list {}".format(len(selected)))
-        temp_selected = [selected[0], selected[0], selected[0], selected[0], selected[0]]
-        print("new length of calapps list {}".format(len(temp_selected)))
-        # could be grouped like lists-of-lists
-#        for calapp in temp_selected:
+        #TODO: how to determine which calapps should be plotted separately and which together?
+
         # Take ant from calapp.
-        ant = temp_selected[0].antenna
+        ant = selected[0].antenna #TODO: Can I assume this?
+
         # request plots per spw, overlaying all antennas
-        print("length of calapps in GaincalSummaryChart2", temp_selected)
-        plot_cls = common.PlotmsCalSpwComposite2(context, result, temp_selected,
+        print("Selected calapps in GaincalMultiSummaryChart:", selected)
+        plot_cls = common.PlotmsMultiCalSpwComposite(context, result, selected,
                                                 xaxis=xaxis, yaxis=yaxis, ant=ant,
                                                 plotrange=plotrange, coloraxis=coloraxis)
         plotters.append(plot_cls)
@@ -137,17 +143,6 @@ class GaincalAmpVsTimeSummaryChart(GaincalSummaryChart):
         super(GaincalAmpVsTimeSummaryChart, self).__init__(
             context, result, calapps, intent, xaxis='time', yaxis='amp', coloraxis='antenna1')
 
-
-class GaincalAmpVsTimeDetailChart(GaincalDetailChart):
-    """
-    Create a phase vs time plot for each spw/antenna combination.
-    """
-    def __init__(self, context, result, calapps, intent):
-        # request plots per spw, overlaying all antennas
-        super(GaincalAmpVsTimeDetailChart, self).__init__(
-            context, result, calapps, intent, xaxis='time', yaxis='amp', coloraxis='corr')
-
-
 class GaincalPhaseVsTimeSummaryChart(GaincalSummaryChart):
     """
     Create a phase vs time plot for each spw, overplotting by antenna.
@@ -157,9 +152,8 @@ class GaincalPhaseVsTimeSummaryChart(GaincalSummaryChart):
         super(GaincalPhaseVsTimeSummaryChart, self).__init__(
             context, result, calapps, intent, xaxis='time', yaxis='phase', plotrange=[0, 0, -180, 180],
             coloraxis='antenna1')
-
-# This has no modifications as of now, just a copy
-class GaincalPhaseVsTimeSummaryChart2(GaincalSummaryChart2):
+# NEW
+class GaincalMultiPhaseVsTimeSummaryChart(GaincalMultiSummaryChart):
     """
     Create a phase vs time plot for each spw, overplotting by antenna.
     """
@@ -178,3 +172,12 @@ class GaincalPhaseVsTimeDetailChart(GaincalDetailChart):
         super(GaincalPhaseVsTimeDetailChart, self).__init__(
             context, result, calapps, intent, xaxis='time', yaxis='phase', plotrange=[0, 0, -180, 180],
             coloraxis='corr')
+
+class GaincalAmpVsTimeDetailChart(GaincalDetailChart):
+    """
+    Create a phase vs time plot for each spw/antenna combination.
+    """
+    def __init__(self, context, result, calapps, intent):
+        # request plots per spw, overlaying all antennas
+        super(GaincalAmpVsTimeDetailChart, self).__init__(
+            context, result, calapps, intent, xaxis='time', yaxis='amp', coloraxis='corr')

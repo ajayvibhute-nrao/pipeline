@@ -22,7 +22,7 @@ LOG = infrastructure.get_logger(__name__)
 
 COLSHAPE_FORMAT = re.compile(r'\[(?P<num_pols>\d+), (?P<num_rows>\d+)\]')
 
-# TODO: how to handle this one? 
+
 class PlotbandpassDetailBase(object):
     def __init__(self, context, result, xaxis, yaxis, **kwargs):
         # identify the bandpass solution for the target
@@ -257,7 +257,6 @@ class PlotmsMultiCalLeaf(object):
     """
 
     def __init__(self, context, result, calapp, xaxis, yaxis, spw='', ant='', pol='', plotrange=[], coloraxis=''):
-        print("PlotmsMultiCalLeaf...")
         self._context = context
         self._result = result
         self._xaxis = xaxis
@@ -266,21 +265,20 @@ class PlotmsMultiCalLeaf(object):
         self._plotrange = plotrange
         self._coloraxis = coloraxis
 
-        #TODO: might want to change approach here, but for now, make this a list if it doesn't come in as a list. After all, we're in Plotms\emph{Multi}CalLeaf.
+#        Old way to force a list of calapps to overplot for tests: self._caltable = [calapp.gaintable, calapp.gaintable, calapp.gaintable, calapp.gaintable, calapp.gaintable] #n=5
         if not isinstance(calapp, list): 
             print("Calapp didn't come in as a list, so making it a list")
             calapp = [calapp]
 
         # These are lists: 
         self._calapp = calapp
-#        Old way this was working for tests: self._caltable = [calapp.gaintable, calapp.gaintable, calapp.gaintable, calapp.gaintable, calapp.gaintable] #n=5
         self._caltable = [cal.gaintable for cal in calapp]
 
-        #TODO: Ask: is it reasonable to assume plot all comes from the same ms? I assumed so. 
-        self._vis = self._calapp[0].vis #[cal.vis for cal in calapp]
-        self._intent = ",".join([cal.intent for cal in self._calapp]) #calapp[0].intent
+        #TODO: Is it reasonable to assume plot all comes from the same ms?  
+        self._vis = self._calapp[0].vis
+        self._intent = ",".join([cal.intent for cal in self._calapp])
 
-        # use antenna name rather than ID if possible
+        # Use antenna name rather than ID if possible
         if ant != '':
             ms = self._context.observing_run.get_ms(self._vis)
             domain_antennas = ms.get_antenna(ant)
@@ -296,15 +294,12 @@ class PlotmsMultiCalLeaf(object):
         if ant:
             self._title += ' ant {}'.format(', '.join(ant.split(',')))
 
-        #TODO: is this still needed? Design changed since this was added.
-        self.task_args = {'vis': self._caltable[0], # this changes for each caltable... 
-                     'xaxis': self._xaxis,
+        self.task_args = {'xaxis': self._xaxis,
                      'yaxis': self._yaxis,
                      'showgui': False,
                      'clearplots': True,  # Needed for first one, or not? 
                      'spw': str(self._spw),
                      'antenna': self._ant,
-                     'plotfile': self._figfile, # Necessary to remove for overplotting
                      'plotrange': self._plotrange,
                      'coloraxis': self._coloraxis,
                      'title': self._title}
@@ -314,8 +309,7 @@ class PlotmsMultiCalLeaf(object):
         return [p for p in plots if p is not None]
 
     def _get_figfile(self):
-        #TODO: is it better to include mutliple caltable names in here if it is a list? Pretty much will always exceed filename length and get replaced with hash
-        # is it better to just have it include the first caltable name? 
+        #TODO: Is it better to include mutliple caltable names in here if it is a list? Pretty much will always exceed filename length and get replaced with hash
         if len(self._calapp) > 1:
             caltable = ""
             for cal in self._calapp: 
@@ -358,7 +352,7 @@ class PlotmsMultiCalLeaf(object):
                 return None
 
         parameters = {'vis': os.path.basename(self._vis),
-                      'caltable': ",".join(self._caltable)} #self._caltable}
+                      'caltable': ",".join(self._caltable)}
 
         for attr in ['spw', 'ant', 'intent']:
             val = getattr(self, '_%s' % attr)
@@ -380,51 +374,33 @@ class PlotmsMultiCalLeaf(object):
         symbol_size = [65, 20, 12, 10, 5]
         task_list = []
 
-        #TODO: for true n=1 case, might need to omit plotindex and setclearplots=True
         for n, caltable in enumerate(self._caltable): 
-            # for n=0, do the original plot... this is already happening :)
-            print("DOING THE OVERPLOT, {}".format(n))
-            task_args = {key: val for key, val in self.task_args.items() if key != 'plotfile'} # needed
+            print("Creating overplot #{}".format(n))
+            task_args = {key: val for key, val in self.task_args.items()} 
             task_args['vis'] = caltable
-            task_args['plotindex'] = n  # needed 
-            task_args['clearplots'] = False # needed
+            task_args['plotindex'] = n # TODO: this doesn't seem to cause problems for a list of one caltable, but test more?
+            if n==0: 
+                task_args['clearplots'] = True
+            else:
+                task_args['clearplots'] = False
 
-            task_args['coloraxis'] = color_axis[n % len(color_axis)] # debugging
-            task_args['symbolfill'] = symbol_fill[n % len(symbol_fill)]  # debugging 
-            task_args['symbolshape'] = symbol_array[n % len(symbol_array)] # debugging
-            task_args['symbolsize'] = symbol_size[n % len(symbol_size)] #debugging
+            # Alter plot symbols, fill, and sizes for debugging
+            task_args['coloraxis'] = color_axis[n % len(color_axis)]
+            task_args['symbolfill'] = symbol_fill[n % len(symbol_fill)]
+            task_args['symbolshape'] = symbol_array[n % len(symbol_array)]
+            task_args['symbolsize'] = symbol_size[n % len(symbol_size)]
+            task_args['customsymbol'] = True
 
-            task_args['customsymbol'] = True # debugging
-
-            # plotfile must be specified for only the last plotms command
+            # The plotfile must be specified for only the last plotms command
             if n == (len(self._caltable) - 1): 
                 task_args['plotfile'] = self._figfile 
 
-            print("overplot ended up with for task_args", task_args)
-            print("number, {}".format(n))
+            print("overplot ended up with task_args of:", task_args)
             task_list.append(casa_tasks.plotms(**task_args))
 
         return task_list 
 
-#        return casa_tasks.plotms(**task_args)
-# old create_task in case I want to change the design again to work with a single or list of calapps.
-    # def _create_task(self):
-    #     print("DOING THE FIRST PLOT")
-    #     # TODO: could just have this fn always return a list of tasks. Prob try both and get opinion
-    #     # if(len(self._caltable) > 1): 
-    #     #     task_args = {key: val for key, val in self.task_args.items() if key != 'plotfile'} # needed
-    #     #     task_args['vis'] = self._caltable[0]
-    #     #     task_args['plotindex'] = 0 # needed
-    #     #     task_args['customsymbol'] = True # only for debugging
-    #     #     task_args['symbolshape'] = 'diamond' # only for debugging
-    #     #     task_args['symbolsize'] = 65 # only for debugging
 
-    #     #     print("we ended up with:", task_args)
-    #     # else: 
-    #     task_args = self.task_args
-    #     print("one caltable", task_args)
-
-    #     return casa_tasks.plotms(**task_args)
 class PlotbandpassLeaf(object):
     """
     Class to execute plotbandpass and return a plot wrapper. It passes the spw
@@ -602,19 +578,15 @@ class SpwComposite(LeafComposite):
                  **kwargs):
 
         table_spws = set()
-        #Idea: if there is more than one caltable at this point, create a PlotLeaf for each spw (union of all SPWs for all caltables)
-        #might each caltable have different spws? I hope not. #TODO: address this thought later.
         if isinstance(calapp, list): 
-            print("Calapp still a list in SpwComposite:", calapp)
             for cal in calapp:
                 with casa_tools.TableReader(cal.gaintable) as tb:
                     table_spws = table_spws.union(set(tb.getcol('SPECTRAL_WINDOW_ID')))
         else: 
-            print("not a list in spwcomposite")
             with casa_tools.TableReader(calapp.gaintable) as tb:
                 table_spws = set(tb.getcol('SPECTRAL_WINDOW_ID'))
+
         caltable_spws = [int(spw) for spw in table_spws]
-        print("caltable spws:", caltable_spws)
         children = [self.leaf_class(context, result, calapp, xaxis, yaxis,
                                     spw=spw, ant=ant, pol=pol, **kwargs)
                     for spw in caltable_spws]
@@ -739,9 +711,8 @@ class PlotmsCalAntComposite(AntComposite):
 class PlotmsCalSpwComposite(SpwComposite):
     leaf_class = PlotmsCalLeaf
 
-# The only modification below is to the leaf class
-class PlotmsCalSpwComposite2(SpwComposite):
-    leaf_class = PlotmsMultiCalLeaf #Updated!
+class PlotmsMultiCalSpwComposite(SpwComposite):
+    leaf_class = PlotmsMultiCalLeaf
 
 class PlotmsCalAntSpwComposite(AntSpwComposite):
     leaf_class = PlotmsCalSpwComposite
@@ -851,7 +822,6 @@ class CaltableWrapperFactory(object):
             return CaltableWrapper(path, data, time_matplotlib, antenna1, spw,
                                    scan)
 
-# Used _in this file_ 
 class CaltableWrapper(object):
     @staticmethod
     def from_caltable(filename):
@@ -906,7 +876,6 @@ class CaltableWrapper(object):
         # create new object for the filtered data
         return CaltableWrapper(self.filename, data, time, antenna, spw, scan)
 
-# Used
 class PhaseVsBaselineData(object):
     def __init__(self, data, ms, corr_id, refant_id):
         # While it is possible to do so, we shouldn't calculate statistics for
@@ -1082,7 +1051,6 @@ class PhaseVsBaselineData(object):
         abs_offset = numpy.ma.abs(self.offsets_from_median)
         return numpy.ma.median(abs_offset)
 
-# Used
 class XYData(object):
     def __init__(self, delegate, x_axis, y_axis):
         self.__delegate = delegate
@@ -1121,7 +1089,6 @@ class XYData(object):
     def y(self):
         return getattr(self.__delegate, self.__y_axis)
 
-# Used
 class DataRatio(object):
     def __init__(self, before, after):
         # test symmetric differences to find data selection errors
@@ -1192,57 +1159,56 @@ class DataRatio(object):
             return None
         return before / after
 
-# Used
 class NullScoreFinder(object):
     def get_score(self, *args, **kwargs):
         return None
 
-# not used? no search results
-class PlotBase(object):
-    def get_symbol_and_colour(self, pol, state='BEFORE'):
-        """
-        Get the plot symbol and colour for this polarization and bandtype.
-        """
-        d = {'BEFORE': {'L': ('-', 'orange', 0.6),
-                        'R': ('--', 'sandybrown', 0.6),
-                        'X': ('-', 'lightslategray', 0.6),
-                        'Y': ('--', 'lightslategray', 0.6),
-                        'XX': ('-', 'lightslategray', 0.6),
-                        'YY': ('--', 'lightslategray', 0.6)},
-             'AFTER': {'L': ('-', 'green', 0.6),
-                       'R': ('-', 'red', 0.6),
-                       'X': ('-', 'green', 0.6),
-                       'Y': ('-', 'red', 0.6),
-                       'XX': ('-', 'green', 0.6),
-                       'YY': ('-', 'red', 0.6)}}
+# Not used? no search results
+# class PlotBase(object):
+#     def get_symbol_and_colour(self, pol, state='BEFORE'):
+#         """
+#         Get the plot symbol and colour for this polarization and bandtype.
+#         """
+#         d = {'BEFORE': {'L': ('-', 'orange', 0.6),
+#                         'R': ('--', 'sandybrown', 0.6),
+#                         'X': ('-', 'lightslategray', 0.6),
+#                         'Y': ('--', 'lightslategray', 0.6),
+#                         'XX': ('-', 'lightslategray', 0.6),
+#                         'YY': ('--', 'lightslategray', 0.6)},
+#              'AFTER': {'L': ('-', 'green', 0.6),
+#                        'R': ('-', 'red', 0.6),
+#                        'X': ('-', 'green', 0.6),
+#                        'Y': ('-', 'red', 0.6),
+#                        'XX': ('-', 'green', 0.6),
+#                        'YY': ('-', 'red', 0.6)}}
 
-        return d.get(state, {}).get(pol, ('x', 'grey'))
+#         return d.get(state, {}).get(pol, ('x', 'grey'))
 
-    def _load_caltables(self, before, after=None):
-        if self._caltables_loaded:
-            return
+#     def _load_caltables(self, before, after=None):
+#         if self._caltables_loaded:
+#             return
 
-        # Get phases before and after
-        data_before = CaltableWrapper.from_caltable(before)
-        if after:
-            data_after = CaltableWrapper.from_caltable(after)
-        else:
-            data_after = data_before
+#         # Get phases before and after
+#         data_before = CaltableWrapper.from_caltable(before)
+#         if after:
+#             data_after = CaltableWrapper.from_caltable(after)
+#         else:
+#             data_after = data_before
 
-        # some sanity checks, as unequal caltables have bit me before
-        assert utils.are_equal(data_before.time, data_after.time), 'Time columns are not equal'
-        assert utils.are_equal(data_before.antenna, data_after.antenna), 'Antenna columns are not equal'
-        assert utils.are_equal(data_before.spw, data_after.spw), 'Spw columns are not equal'
-        assert utils.are_equal(data_before.scan, data_after.scan), 'Scan columns are not equal'
+#         # some sanity checks, as unequal caltables have bit me before
+#         assert utils.are_equal(data_before.time, data_after.time), 'Time columns are not equal'
+#         assert utils.are_equal(data_before.antenna, data_after.antenna), 'Antenna columns are not equal'
+#         assert utils.are_equal(data_before.spw, data_after.spw), 'Spw columns are not equal'
+#         assert utils.are_equal(data_before.scan, data_after.scan), 'Scan columns are not equal'
 
-        self._data_before = data_before
-        self._data_after = data_after
-        self._caltables_loaded = True
+#         self._data_before = data_before
+#         self._data_after = data_after
+#         self._caltables_loaded = True
 
-    def _get_qa_intents(self):
-        return set(self.result.inputs['qa_intent'].split(','))
+#     def _get_qa_intents(self):
+#         return set(self.result.inputs['qa_intent'].split(','))
 
-    def _get_qa_scans(self):
-        qa_intents = self._get_qa_intents()
-        return [scan for scan in self.ms.scans
-                if not qa_intents.isdisjoint(scan.intents)]
+#     def _get_qa_scans(self):
+#         qa_intents = self._get_qa_intents()
+#         return [scan for scan in self.ms.scans
+#                 if not qa_intents.isdisjoint(scan.intents)]
