@@ -281,9 +281,21 @@ if MPIEnvironment.is_mpi_enabled:
     try:
         if MPIEnvironment.is_mpi_client:
             __client = MPICommandClient()
+            # 'redirect' leaves extra logs on console, see casampi.private.server_run.run()
+            __client.set_log_mode('redirect')
             __client.start_services()
 
             mpi_server_list = MPIEnvironment.mpi_server_rank_list()
+
+            # PIPE-1460: ensure that all mpi-servers use the logfile of the client for succeeding job requests.
+            # mpicasa starts individual server processes at slightly different times. If the difference is larger 
+            # than 1sec, logging of some mpi-servers might go to different logfiles.
+            # note: The initialization messages of mpi-severs might still be saved into separate files.
+            #       A better/clean solution is always using the '--logfile' option of CASA (explicitly set), which 
+            #       consolidate all messages.
+            client_casalog = logging.casalog.logfile()
+            __client.push_command_request(
+                f"casalog.setlogfile('{client_casalog}')", block=True, target_server=mpi_server_list)            
 
             # get path to pipeline code and import it on the cluster nodes
             __client.push_command_request('import sys', block=True, target_server=mpi_server_list)
