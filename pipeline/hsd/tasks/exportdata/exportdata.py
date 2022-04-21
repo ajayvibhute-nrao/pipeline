@@ -32,10 +32,9 @@ import pipeline.infrastructure as infrastructure
 import pipeline.infrastructure.basetask as basetask
 from pipeline.infrastructure.launcher import Context
 from pipeline.infrastructure.utils import absolute_path
-from pipeline.h.tasks.exportdata.aqua import export_to_disk as aqua_export_to_disk
+import pipeline.h.tasks.exportdata.aqua as aqua
 import pipeline.infrastructure.project as project
 from pipeline.infrastructure import task_registry
-from . import almasdaqua
 
 # the logger for this module
 LOG = infrastructure.get_logger(__name__)
@@ -631,11 +630,11 @@ finally:
         """
         aqua_file = os.path.join(context.output_dir, aquareport_name)
 
-        report_generator = almasdaqua.AlmaAquaXmlGenerator()
+        report_generator = aqua.AquaXmlGenerator('sd')
         LOG.info('Generating pipeline AQUA report')
         try:
             report_xml = report_generator.get_report_xml(context)
-            aqua_export_to_disk(report_xml, aqua_file)
+            aqua.export_to_disk(report_xml, aqua_file)
         except Exception as e:
             LOG.exception('Error generating the pipeline AQUA report',
                           exc_info=e)

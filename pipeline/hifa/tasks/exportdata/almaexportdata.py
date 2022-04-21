@@ -171,7 +171,7 @@ finally:
         """
         aqua_file = os.path.join(context.output_dir, aquareport_name)
 
-        report_generator = almaifaqua.AlmaAquaXmlGenerator()
+        report_generator = almaifaqua.AlmaAquaXmlGenerator('alma-if')
         LOG.info('Generating pipeline AQUA report')
         try:
             report_xml = report_generator.get_report_xml(context)

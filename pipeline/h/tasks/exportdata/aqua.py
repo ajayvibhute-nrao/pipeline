@@ -71,9 +71,6 @@ UNDEFINED = 'Undefined'
 # this holds all QA-metric-to-XML export functions
 _AQUA_REGISTRY = set()
 
-# Maps task name to function that gets sensitivity dict from result
-TASK_NAME_TO_SENSITIVITY_EXPORTER = {}
-
 
 def register_aqua_metric(fn):
     """
@@ -92,6 +89,18 @@ class AquaXmlGenerator(object):
     """
     Class to create the XML for an AQUA pipeline report.
     """
+
+    def __init__(self, telescope='alma-if'):
+        # Maps task name to function that gets sensitivity dict from result
+        sensitivity_map = {'sd': {'hsd_imaging', _hsd_imaging_sensitivity_exporter},
+                           'alma-if': {'hifa_imageprecheck': _sensitivity_exporter,
+                                       'hif_makeimages': _sensitivity_exporter},
+                           'vla': {'hifa_imageprecheck': _sensitivity_exporter}
+                           }
+
+        if telescope not in sensitivity_map.keys():
+            raise ValueError(f"{telescope} is not a key in the AquaXmlGenerator sensitivity map")
+        self.TASK_NAME_TO_SENSITIVITY_EXPORTER = sensitivity_map[telescope]
 
     def get_report_xml(self, context):
         """
@@ -125,7 +134,7 @@ class AquaXmlGenerator(object):
         root.append(self.get_qa_summary(context))
 
         # Construct the per pipeline stage elements
-        root.append(self.get_per_stage_qa(context, all_results))
+        root.append(self.get_per_stage_qa(all_results))
 
         # Construct the topics elements.
         root.append(self.get_topics_qa(context, all_results))
@@ -194,11 +203,10 @@ class AquaXmlGenerator(object):
 
         return root
 
-    def get_per_stage_qa(self, context, all_results):
+    def get_per_stage_qa(self, all_results):
         """
         Get the XML for all stages.
 
-        :param context: pipeline context
         :param all_results: all Results for this pipeline run
         :return: XML for all stages
         :rtype: xml.etree.cElementTree.Element
@@ -218,7 +226,7 @@ class AquaXmlGenerator(object):
             all_scores = stage_result.qa.pool
 
             # calculate which items have specific renderers and which require
-            # procesing by the generic renderer
+            # processing by the generic renderer
             needs_specific = [qa_score for qa_score in all_scores
                               if any([fn.handles(qa_score.origin.metric_name) for fn in _AQUA_REGISTRY])]
             needs_generic = [qa_score for qa_score in all_scores
@@ -229,7 +237,7 @@ class AquaXmlGenerator(object):
 
             # generate XML for those with a specific renderer
             specific_elements = self._get_xml_for_qa_scores(needs_specific, _AQUA_REGISTRY)
-            generic_elements = self._get_xml_for_qa_scores(needs_generic, generic_registry)
+            # generic_elements = self._get_xml_for_qa_scores(needs_generic, generic_registry)
 
             stage_element.extend(specific_elements)
             # stage_element.extend(generic_elements)
@@ -335,13 +343,12 @@ class AquaXmlGenerator(object):
         if len(list(flux_xml)) > 0:
             xml_root.extend(flux_xml)
 
-        sensitivity_xml = sensitivity_xml_for_stages(context, topic_results)
+        sensitivity_xml = self.sensitivity_xml_for_stages(context, topic_results)
         # omit containing element if no measurements were found
         if len(list(sensitivity_xml)) > 0:
             xml_root.extend(sensitivity_xml)
 
         return xml_root
-
 
     def get_flagging_topic(self, context, topic_results):
         """
@@ -366,10 +373,62 @@ class AquaXmlGenerator(object):
         xml_root = self._xml_for_topic('Imaging', context, topic_results)
 
         # add sensitivities
-        sensitivity_xml = sensitivity_xml_for_stages(context, topic_results, name='ImageSensitivities')
+        sensitivity_xml = self.sensitivity_xml_for_stages(context, topic_results, name='ImageSensitivities')
         # omit containing element if no measurements were found
         if len(list(sensitivity_xml)) > 0:
             xml_root.extend(sensitivity_xml)
+
+        return xml_root
+
+    def sensitivity_xml_for_stages(self, context, results, name=''):
+        """
+        Get the XML for all sensitivities reported by all tasks.
+
+        :param context: pipeline context
+        :param results: all results for the imaging topic
+        :param name: the name of per stage tag (optional)
+        :return: XML for sensitivities
+        :rtype: xml.etree.cElementTree.Element
+        """
+        xml_root = ElementTree.Element('ImageSensitivity')
+
+        ordered_results = sorted(results, key=operator.attrgetter('stage_number'))
+        for stage_result in ordered_results:
+            # Create the generic stage element
+            stage_name, stage_score = _get_pipeline_stage_and_score(stage_result)
+
+            for task_name, exporter in self.TASK_NAME_TO_SENSITIVITY_EXPORTER.items():
+                if stage_name == task_name:
+                    stage_xml = self.xml_for_sensitivity_stage(context, stage_result, exporter, name)
+                    xml_root.append(stage_xml)
+
+        return xml_root
+
+    def xml_for_sensitivity_stage(self, context, stage_results, exporter, name):
+        """
+        Translate the sensitivity dictionaries contained in a task result to XML.
+
+        :param context: pipeline context
+        :param stage_results: hifa_preimagecheck result
+        :param exporter: function that returns a list of sensitivity dicts from the result
+        :param name: the name of per stage tag (optional)
+        :return: XML for all sensitivities reported by the result stage
+        :rtype: xml.etree.cElementTree.Element
+        """
+        stage_name, stage_score = _get_pipeline_stage_and_score(stage_results)
+
+        tagname = name if name != '' else 'SensitivityEstimates'
+
+        xml_root = ElementTree.Element(tagname,
+                                       Origin=stage_name,
+                                       Number=str(stage_results.stage_number),
+                                       Score=str(stage_score))
+
+        sensitivity_dicts = exporter(stage_results)
+
+        for d in sensitivity_dicts:
+            ms_xml = xml_for_sensitivity(d)
+            xml_root.append(ms_xml)
 
         return xml_root
 
@@ -385,7 +444,7 @@ class AquaXmlGenerator(object):
             score = UNDEFINED
 
         xml_root = ElementTree.Element(topic_name, Score=score)
-        topic_xml = self.get_per_stage_qa(context, topic_results)
+        topic_xml = self.get_per_stage_qa(topic_results)
         xml_root.extend(topic_xml)
 
         return xml_root
@@ -592,7 +651,7 @@ class MetricXmlGenerator(object):
         if formatters:
             self.attr_formatters.update(formatters)
 
-    def __call__(self, qa_scores: List[QAScore]) -> List[ElementTree.ElementTree]:
+    def __call__(self, qa_scores: List[QAScore]) -> List[ElementTree]:
         scores_to_process = self.filter(qa_scores)
         return [self.to_xml(score) for score in scores_to_process]
 
@@ -614,7 +673,7 @@ class MetricXmlGenerator(object):
         """
         return qa_scores
 
-    def to_xml(self, qa_score: QAScore) -> ElementTree.ElementTree:
+    def to_xml(self, qa_score: QAScore) -> ElementTree.Element:
         """
         Return the XML representation of a QA score and associated metric.
 
@@ -654,9 +713,6 @@ class LowestScoreMetricXmlGenerator(MetricXmlGenerator):
     handles.
     """
 
-    def __init__(self, metric_name, formatters=None):
-        super(LowestScoreMetricXmlGenerator, self).__init__(metric_name, formatters)
-
     def filter(self, qa_scores):
         handled = [(vis, qa_score) for vis, qa_score in qa_scores
                    if self.handles(qa_score.origin.metric_name)]
@@ -677,7 +733,7 @@ class GenericMetricXmlGenerator(MetricXmlGenerator):
     def __init__(self):
         # format all processed entries to 3dp
         formatters = {'Value': _create_value_formatter('{:0.3f}')}
-        super(GenericMetricXmlGenerator, self).__init__('Generic metric', formatters)
+        super().__init__('Generic metric', formatters)
 
     def handles(self, _):
         return True
@@ -739,60 +795,6 @@ def _get_pipeline_stage_and_score(result):
     stage_name = result.pipeline_casa_task.split('(')[0]
     score = result.qa.representative.score
     return stage_name, score
-
-
-def sensitivity_xml_for_stages(context, results, name=''):
-    """
-    Get the XML for all sensitivities reported by all tasks.
-
-    :param context: pipeline context
-    :param results: all results for the imaging topic
-    :param name: the name of per stage tag (optional)
-    :return: XML for sensitivities
-    :rtype: xml.etree.cElementTree.Element
-    """
-    xml_root = ElementTree.Element('ImageSensitivity')
-
-    ordered_results = sorted(results, key=operator.attrgetter('stage_number'))
-    for stage_result in ordered_results:
-        # Create the generic stage element
-        stage_name, stage_score = _get_pipeline_stage_and_score(stage_result)
-
-        for task_name, exporter in TASK_NAME_TO_SENSITIVITY_EXPORTER.items():
-            if stage_name == task_name:
-                stage_xml = xml_for_sensitivity_stage(context, stage_result, exporter, name)
-                xml_root.append(stage_xml)
-
-    return xml_root
-
-
-def xml_for_sensitivity_stage(context, stage_results, exporter, name):
-    """
-    Translate the sensitivity dictionaries contained in a task result to XML.
-
-    :param context: pipeline context
-    :param stage_results: hifa_preimagecheck result
-    :param exporter: function that returns a list of sensitivity dicts from the result
-    :param name: the name of per stage tag (optional)
-    :return: XML for all sensitivities reported by the result stage
-    :rtype: xml.etree.cElementTree.Element
-    """
-    stage_name, stage_score = _get_pipeline_stage_and_score(stage_results)
-
-    tagname = name if name != '' else 'SensitivityEstimates'
-
-    xml_root = ElementTree.Element(tagname,
-                                   Origin=stage_name,
-                                   Number=str(stage_results.stage_number),
-                                   Score=str(stage_score))
-
-    sensitivity_dicts = exporter(stage_results)
-
-    for d in sensitivity_dicts:
-        ms_xml = xml_for_sensitivity(d)
-        xml_root.append(ms_xml)
-
-    return xml_root
 
 
 def xml_for_sensitivity(d):
@@ -958,13 +960,7 @@ def aqua_report_from_file(context_file, aqua_file):
     aqua_report_from_context(context, aqua_file)
 
 
-def _hifa_preimagecheck_sensitivity_exporter(stage_results):
-    # XML exporter expects this function to return a list of dictionaries
-    l = []
-    for result in stage_results:
-        l.extend(result.sensitivities_for_aqua)
-    return l
-
+# ---------------------------------------------------  sensitivity exporters
 
 def _sensitivity_exporter(stage_results):
     # XML exporter expects this function to return a list of dictionaries
@@ -995,8 +991,3 @@ def _hsd_imaging_sensitivity_exporter(stage_results: ResultsList) \
             sensitivities.append(result.sensitivity_info.sensitivity)
     return sensitivities
 
-
-TASK_NAME_TO_SENSITIVITY_EXPORTER['hsd_imaging'] = _hsd_imaging_sensitivity_exporter
-TASK_NAME_TO_SENSITIVITY_EXPORTER['hifa_imageprecheck'] = _hifa_preimagecheck_sensitivity_exporter
-TASK_NAME_TO_SENSITIVITY_EXPORTER['hifa_imageprecheck'] = _sensitivity_exporter
-TASK_NAME_TO_SENSITIVITY_EXPORTER['hif_makeimages'] = _sensitivity_exporter
