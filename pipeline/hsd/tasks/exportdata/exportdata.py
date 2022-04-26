@@ -121,11 +121,7 @@ class SDExportData(exportdata.ExportData):
                                         self.inputs.products_dir)
 
         # Export the AQUA report
-        aquareport_name = 'pipeline_aquareport.xml'
-        pipe_aqua_reportfile = \
-            self._export_aqua_report(self.inputs.context, prefix,
-                                     aquareport_name,
-                                     self.inputs.products_dir)
+        pipe_aqua_reportfile = self._export_aqua_report(self.inputs.context, prefix, self.inputs.products_dir)
 
         # Update the manifest
         if auxfproducts is not None or pipe_aqua_reportfile is not None:
@@ -612,8 +608,7 @@ finally:
 
         return os.path.basename(out_script_file)
 
-    def _export_aqua_report(self, context: Context, oussid: str,
-                            aquareport_name: str, products_dir: str) -> str:
+    def _export_aqua_report(self, context: Context, oussid: str, products_dir: str) -> str:
         """Save the AQUA report.
 
         Note the method is mostly a duplicate of the conterpart
@@ -622,13 +617,12 @@ finally:
         Args:
             context : pipeline context
             oussid : OUS status ID
-            aquareport_name (str): AQUA report file name
             products_dir (str): path of product directory
 
         Returns:
             AQUA report file path
         """
-        aqua_file = os.path.join(context.output_dir, aquareport_name)
+        aqua_file = os.path.join(context.output_dir, self.NameBuilder.aqua_report_name)
 
         report_generator = aqua.AquaXmlGenerator('sd')
         LOG.info('Generating pipeline AQUA report')
@@ -641,15 +635,15 @@ finally:
             return 'Undefined'
 
         ps = context.project_structure
-        out_aqua_file = self.NameBuilder.aqua_report(aquareport_name,
-                                                     project_structure=ps,
+        out_aqua_file = self.NameBuilder.aqua_report(project_structure=ps,
                                                      ousstatus_entity_id=oussid,
                                                      output_dir=products_dir)
-        # if ps is None or ps.ousstatus_entity_id == 'unknown':
-        #     out_aqua_file = os.path.join(products_dir, aquareport_name)
-        # else:
-        #     out_aqua_file = os.path.join(products_dir, oussid + '.' + aquareport_name)
 
         LOG.info('Copying AQUA report %s to %s' % (aqua_file, out_aqua_file))
         shutil.copy(aqua_file, out_aqua_file)
+
+        # put aqua report into html directory, so it can be linked to the weblog
+        LOG.info('Copying AQUA report %s to %s', aqua_file, context.report_dir)
+        shutil.copy(aqua_file, context.report_dir)
+
         return os.path.basename(out_aqua_file)
