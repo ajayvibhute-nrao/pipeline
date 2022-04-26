@@ -651,7 +651,7 @@ class MetricXmlGenerator(object):
         if formatters:
             self.attr_formatters.update(formatters)
 
-    def __call__(self, qa_scores: List[QAScore]) -> List[ElementTree]:
+    def __call__(self, qa_scores: List[QAScore]) -> List[ElementTree.Element]:
         scores_to_process = self.filter(qa_scores)
         return [self.to_xml(score) for score in scores_to_process]
 
