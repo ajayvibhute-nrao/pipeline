@@ -9,7 +9,6 @@ from pipeline.infrastructure import task_registry
 from pipeline.infrastructure import casa_tasks
 from pipeline.infrastructure import casa_tools
 from pipeline.infrastructure.filenamer import fitsname
-from . import vlaifaqua
 
 LOG = infrastructure.get_logger(__name__)
 
