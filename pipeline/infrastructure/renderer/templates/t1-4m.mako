@@ -91,8 +91,8 @@ $(document).ready(function() {
 		${li_anchor_to_file(pcontext.logs['casa_commands'], 'CASA commands log')}
 		${li_anchor_to_file(pcontext.logs['pipeline_script'], 'pipeline equivalent script')}
 		${li_anchor_to_file(pcontext.logs['pipeline_restore_script'], 'pipeline restore script')}
+        ${li_anchor_to_file(pcontext.logs['aqua_report'], 'AQUA report', False)}
 		${li_anchor_to_file(pcontext.project_structure.ppr_file, 'pipeline processing request', False)}
-		${li_anchor_to_file(PipelineProductNameBuilder.aqua_report_name, 'AQUA report', False)}
 		</ul>	
 	</div>
 </div>

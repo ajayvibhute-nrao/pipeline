@@ -92,7 +92,7 @@ class AquaXmlGenerator(object):
 
     def __init__(self, telescope='alma-if'):
         # Maps task name to function that gets sensitivity dict from result
-        sensitivity_map = {'sd': {'hsd_imaging', _hsd_imaging_sensitivity_exporter},
+        sensitivity_map = {'sd': {'hsd_imaging': _hsd_imaging_sensitivity_exporter},
                            'alma-if': {'hifa_imageprecheck': _sensitivity_exporter,
                                        'hif_makeimages': _sensitivity_exporter},
                            'vla': {'hifa_imageprecheck': _sensitivity_exporter}
@@ -919,45 +919,6 @@ def xml_for_sensitivity(d):
       )
 
     return xml
-
-
-def aqua_test_report_from_local_file(context_file, aqua_file):
-    """
-    Test AQUA report generation.
-    The pipeline context file and web log directory must be in the same local directry
-    """
-    LOG.info('Opening context file: {!s} for test'.format(context_file))
-    context = launcher.Pipeline(context=context_file, path_overrides={'name': os.path.splitext(context_file)[0],
-                                                                      'output_dir': os.getcwd()}).context
-    # Produce the AQUA report
-    aqua_report_from_context(context, aqua_file)
-
-
-def aqua_report_from_context(context, aqua_file):
-    """
-    Create AQUA report from a context object.
-    """
-    LOG.info('Recipe name: %s' % 'Unknown')
-    LOG.info('    Number of stages: %d' % context.task_counter)
-
-    # Initialize
-    generator = AquaXmlGenerator()
-    report = generator.get_report_xml(context)
-
-    LOG.info('Writing aqua report file: %s' % aqua_file)
-    export_to_disk(report, aqua_file)
-
-
-def aqua_report_from_file(context_file, aqua_file):
-    """
-    Create AQUA report from a context file on disk.
-    """
-    # Restore context from file
-    LOG.info('Opening context file: {!s}'.format(context_file))
-    context = launcher.Pipeline(context=context_file).context
-
-    # Produce the AQUA report
-    aqua_report_from_context(context, aqua_file)
 
 
 # ---------------------------------------------------  sensitivity exporters

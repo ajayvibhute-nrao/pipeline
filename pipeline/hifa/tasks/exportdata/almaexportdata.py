@@ -3,6 +3,7 @@ import os
 import shutil
 
 import pipeline.h.tasks.exportdata.exportdata as exportdata
+import pipeline.h.tasks.exportdata.aqua as aqua
 from pipeline.h.tasks.common import manifest
 import pipeline.infrastructure as infrastructure
 import pipeline.infrastructure.vdp as vdp
@@ -165,19 +166,20 @@ finally:
         """
         Save the AQUA report.
         """
-        aqua_file = os.path.join(context.output_dir, self.NameBuilder.aqua_report_name)
+        aqua_file = os.path.join(context.output_dir, context.logs['aqua_report'])
 
-        report_generator = almaifaqua.AlmaAquaXmlGenerator('alma-if')
+        report_generator = aqua.AquaXmlGenerator('alma-if')
         LOG.info('Generating pipeline AQUA report')
         try:
             report_xml = report_generator.get_report_xml(context)
-            almaifaqua.export_to_disk(report_xml, aqua_file)
+            aqua.export_to_disk(report_xml, aqua_file)
         except Exception as e:
             LOG.exception('Error generating the pipeline AQUA report', exc_info=e)
             return 'Undefined'
 
         ps = context.project_structure
-        out_aqua_file = self.NameBuilder.aqua_report(project_structure=ps,
+        out_aqua_file = self.NameBuilder.aqua_report(context.logs['aqua_report'],
+                                                     project_structure=ps,
                                                      ousstatus_entity_id=oussid,
                                                      output_dir=products_dir)
 
