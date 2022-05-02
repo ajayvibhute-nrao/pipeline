@@ -63,8 +63,6 @@ StdFileProducts = collections.namedtuple('StdFileProducts', 'ppr_file weblog_fil
 # product name utility 
 class PipelineProductNameBuilder(object):
 
-    aqua_report_name = 'pipeline_aquareport.xml'
-
     @classmethod
     def __build(self, *args, **kwargs):
         if 'separator' in kwargs:
@@ -150,8 +148,8 @@ class PipelineProductNameBuilder(object):
                                                output_dir=None)
 
     @classmethod
-    def aqua_report(self, project_structure=None, ousstatus_entity_id=None, output_dir=None):
-        return self._build_from_ps_oussid(PipelineProductNameBuilder.aqua_report_name,
+    def aqua_report(self, aqua_report_name, project_structure=None, ousstatus_entity_id=None, output_dir=None):
+        return self._build_from_ps_oussid(aqua_report_name,
                                           project_structure=project_structure,
                                           ousstatus_entity_id=ousstatus_entity_id,
                                           output_dir=output_dir)
