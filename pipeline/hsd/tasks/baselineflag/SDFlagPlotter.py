@@ -9,7 +9,6 @@ from matplotlib.axes._axes import Axes as MplAxes
 from pipeline.domain import DataTable, MeasurementSet
 import pipeline.infrastructure as infrastructure
 from pipeline.infrastructure.displays.plotstyle import casa5style_plot
-from . import SDFlagRule
 from .SDFlagRule import INVALID_STAT
 from ..common import display as sd_display
 from ..common import utils as sdutils
@@ -126,7 +125,6 @@ class SDFlagPlotter(object):
                 'pol' : pol
             }
 
-        flag_desc = SDFlagRule.SDFlag_Desc
         # Tsys flag
         timeCol = datatable.getcol('TIME')
         PosGapInTime = timeCol.take(PosGap)
@@ -147,7 +145,7 @@ class SDFlagPlotter(object):
             PlotData_dict[pol]['threDesc'] = "{:.1f} sigma threshold".format(FlagRule_local_dict[pol]['TsysFlag']['Threshold'])
         figfilename = FigFileRoot + '_0.png'
         self.StatisticsPlot( pollist, PlotData_dict, FigFileDir, figfilename )
-        plots.append( { 'file':figfilename, 'type':flag_desc['TsysFlag'] } )
+        plots.append( { 'file':figfilename, 'type':'Outlier Tsys' } )
 
         # RMS flag before baseline fit
         for pol in pollist:
@@ -162,7 +160,7 @@ class SDFlagPlotter(object):
             PlotData_dict[pol]['threDesc'] = "{:.1f} sigma threshold".format(FlagRule_local_dict[pol]['RmsPreFitFlag']['Threshold'])
         figfilename = FigFileRoot + '_1.png'
         self.StatisticsPlot( pollist, PlotData_dict, FigFileDir, figfilename )
-        plots.append( { 'file':figfilename, 'type':flag_desc['RmsPreFitFlag'] } )
+        plots.append( { 'file':figfilename, 'type':'Baseline RMS pre-fit' } )
 
         # RMS flag after baseline fit
         for pol in pollist:
@@ -174,7 +172,7 @@ class SDFlagPlotter(object):
             PlotData_dict[pol]['threDesc'] = "{:.1f} sigma threshold".format(FlagRule_local_dict[pol]['RmsPostFitFlag']['Threshold'])
         figfilename = FigFileRoot + '_2.png'
         self.StatisticsPlot( pollist, PlotData_dict, FigFileDir, figfilename )
-        plots.append( { 'file':figfilename, 'type':flag_desc['RmsPostFitFlag'] } )
+        plots.append( { 'file':figfilename, 'type':'Baseline RMS post-fit' } )
 
         # Running mean flag before baseline fit
         for pol in pollist:
@@ -186,7 +184,7 @@ class SDFlagPlotter(object):
             PlotData_dict[pol]['threDesc'] = "{:.1f} sigma threshold".format(FlagRule_local_dict[pol]['RunMeanPreFitFlag']['Threshold'])
         figfilename = FigFileRoot + '_3.png'
         self.StatisticsPlot( pollist, PlotData_dict, FigFileDir, figfilename )
-        plots.append( { 'file':figfilename, 'type':flag_desc['RunMeanPreFitFlag'] } )
+        plots.append( { 'file':figfilename, 'type':'Running mean pre-fit' } )
 
         # Running mean flag after baseline fit
         for pol in pollist:
@@ -198,7 +196,7 @@ class SDFlagPlotter(object):
             PlotData_dict[pol]['threDesc'] = "{:.1f} sigma threshold".format(FlagRule_local_dict[pol]['RunMeanPostFitFlag']['Threshold'])
         figfilename = FigFileRoot + '_4.png'
         self.StatisticsPlot( pollist, PlotData_dict, FigFileDir, figfilename)
-        plots.append( { 'file':figfilename, 'type':flag_desc['RunMeanPostFitFlag'] } )
+        plots.append( { 'file':figfilename, 'type':'Running mean post-fit' } )
 
         # Expected RMS flag before baseline fit
         for pol in pollist:
@@ -211,7 +209,7 @@ class SDFlagPlotter(object):
             PlotData_dict[pol]['threDesc'] = "threshold with scaling factor = {:.1f}".format(FlagRule_local_dict[pol]['RmsExpectedPreFitFlag']['Threshold'])
         figfilename = FigFileRoot + '_5.png'
         self.StatisticsPlot( pollist, PlotData_dict, FigFileDir, figfilename )
-        plots.append( { 'file':figfilename, 'type':flag_desc['RmsExpectedPreFitFlag'] } )
+        plots.append( { 'file':figfilename, 'type':'Expected RMS pre-fit' } )
 
         # Expected RMS flag after baseline fit
         for pol in pollist:
@@ -224,7 +222,7 @@ class SDFlagPlotter(object):
             PlotData_dict[pol]['threDesc'] = "threshold with scaling factor = {:.1f}".format(FlagRule_local_dict[pol]['RmsExpectedPostFitFlag']['Threshold'])
         figfilename = FigFileRoot + '_6.png'
         self.StatisticsPlot( pollist, PlotData_dict, FigFileDir, figfilename )
-        plots.append( { 'file':figfilename, 'type':flag_desc['RmsExpectedPostFitFlag'] } )
+        plots.append( { 'file':figfilename, 'type':'Expected RMS post-fit' } )
 
         return plots
 

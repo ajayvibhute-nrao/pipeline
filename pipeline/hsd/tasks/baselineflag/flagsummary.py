@@ -14,7 +14,6 @@ import pipeline.infrastructure as infrastructure
 import pipeline.infrastructure.utils as utils
 
 from .SDFlagPlotter import SDFlagPlotter
-from . import SDFlagRule
 from .worker import _get_permanent_flag_summary, _get_iteration
 from .. import common
 from ..common import utils as sdutils
@@ -146,20 +145,13 @@ class SDBLFlagSummary(object):
                     FlagRule_local['RmsExpectedPostFitFlag']['isActive'] = False
                 # pack flag values
                 FlaggedRows, FlaggedRowsCategory, PermanentFlag, NPp_dict = self.pack_flags( datatable, polid, dt_idx, FlagRule_local )
-                # create summary data and pack statistics 
-                nflags = self.create_summary_data( FlaggedRows, FlaggedRowsCategory )
-                nrow = len( dt_idx )
-                stat_dict = dict( (k, dict(num=v, frac=100.0*v/nrow)) for k, v in nflags.items() )
 
                 # create plots
                 ### instance to be made outside pol loop if overplotting pols
                 flagplotter = SDFlagPlotter( self.ms, datatable, antid, spwid, time_gap, FigFileDir )
                 flagplotter.register_data( pol, is_baselined, FlagRule_local, PermanentFlag, NPp_dict, final_thres )
                 plots = flagplotter.create_plots( FigFileRoot )
-                flag_desc = SDFlagRule.SDFlag_Desc
                 for plot in plots:
-                    assert plot['type'] in flag_desc.values()
-                    key = [ k for k, v in flag_desc.items() if v == plot['type'] ][0]
                     plot_list.append( { 'FigFileDir' : FigFileDir,
                                         'FigFileRoot' : FigFileRoot,
                                         'plot' : plot['file'],
@@ -168,32 +160,27 @@ class SDBLFlagSummary(object):
                                         'ant' : ant_name,
                                         'spw' : spwid,
                                         'pol' : pol,
-                                        'field' : field_name,
-                                        'outlier_Tsys'         : stat_dict['TsysFlag'],
-                                        'rms_prefit'           : stat_dict['RmsPreFitFlag'],
-                                        'rms_postfit'          : stat_dict['RmsPostFitFlag'],
-                                        'runmean_prefit'       : stat_dict['RunMeanPreFitFlag'],
-                                        'runmean_postfit'      : stat_dict['RunMeanPostFitFlag'],
-                                        'expected_rms_prefit'  : stat_dict['RmsExpectedPreFitFlag'],
-                                        'expected_rms_postfit' : stat_dict['RmsExpectedPostFitFlag'],
-                                        'myflag'               : stat_dict[key]
-                                    } )
+                                        'field' : field_name } )
+
                 # delete variables not used after all
                 del FlagRule_local, NPp_dict
 
                 # show flags on LOG
-                self.show_flags( nrow, is_baselined, FlaggedRows, FlaggedRowsCategory )
+                self.show_flags( dt_idx, is_baselined, FlaggedRows, FlaggedRowsCategory )
+                # create summary data
+                nflags = self.create_summary_data( FlaggedRows, FlaggedRowsCategory )
 
                 t1 = time.time()
 
                 LOG.info('Plot flags End: Elapsed time = %.1f sec' % (t1 - t0) )
-                flagSummary.append( { 'nrow': nrow, 'nflags': nflags } )
+                flagSummary.append( { 'nrow': len(dt_idx), 'nflags': nflags } )
                 flagplotter = None
 
         end_time = time.time()
         LOG.info('PROFILE execute: elapsed time is %s sec'%(end_time-start_time))
 
         return flagSummary, plot_list
+
 
     def pack_flags( self, datatable:DataTable, polid:int, ids, FlagRule_local:Dict ) -> Tuple[ List[int], Dict, List[int], Dict ]:
         """
@@ -235,6 +222,8 @@ class SDBLFlagSummary(object):
             ('RunMeanPostFitFlag', []),    ('RunMeanPreFitFlag', []),
             ('RmsExpectedPostFitFlag',[]), ('RmsExpectedPreFitFlag', [])
         ))
+
+        NROW = len( ids )
 
         # Plot statistics
         # Store data for plotting
@@ -308,61 +297,63 @@ class SDBLFlagSummary(object):
         return FlaggedRows, FlaggedRowsCategory, PermanentFlag, NPp_dict
 
 
-    def show_flags( self, nrow:int, is_baselined:bool, FlaggedRows:List[int], FlaggedRowsCategory:Dict ):
+    def show_flags( self, ids:List[int], is_baselined:bool, FlaggedRows:List[int], FlaggedRowsCategory:Dict ):
         """
         Output flag statistics to LOG.
 
         Args:
-            nrows               : number of rows
+            ids                 : row numbers
             is_baselined        : True if baselined, Fause if not
             FlaggedRows         : flagged rows
             FlaggedRowsCategory : flagged rows by category
         Returns:
             (none)
         """
+        NROW = len( ids )
+
         # Tsys
-        LOG.info('Number of rows flagged by Tsys = %d /%d' % (len(FlaggedRowsCategory['TsysFlag']), nrow))
+        LOG.info('Number of rows flagged by Tsys = %d /%d' % (len(FlaggedRowsCategory['TsysFlag']), NROW))
         if len(FlaggedRowsCategory['TsysFlag']) > 0:
             LOG.debug('Flagged rows by Tsys =%s ' % FlaggedRowsCategory['TsysFlag'])
         # on-line flag
-        LOG.info('Number of rows flagged by on-line flag = %d /%d' % (len(FlaggedRowsCategory['OnlineFlag']), nrow))
+        LOG.info('Number of rows flagged by on-line flag = %d /%d' % (len(FlaggedRowsCategory['OnlineFlag']), NROW))
         if len(FlaggedRowsCategory['OnlineFlag']) > 0:
             LOG.debug('Flagged rows by Online-flag =%s ' % FlaggedRowsCategory['OnlineFlag'])
         # Pre-fit RMS
         LOG.info('Number of rows flagged by the baseline fluctuation (pre-fit) = %d /%d' %
-                 (len(FlaggedRowsCategory['RmsPreFitFlag']), nrow))
+                 (len(FlaggedRowsCategory['RmsPreFitFlag']), NROW))
         if len(FlaggedRowsCategory['RmsPreFitFlag']) > 0:
             LOG.debug('Flagged rows by the baseline fluctuation (pre-fit) =%s ' % FlaggedRowsCategory['RmsPreFitFlag'])
         # Post-fit RMS
         if is_baselined:
             LOG.info('Number of rows flagged by the baseline fluctuation (post-fit) = %d /%d' %
-                     (len(FlaggedRowsCategory['RmsPostFitFlag']), nrow))
+                     (len(FlaggedRowsCategory['RmsPostFitFlag']), NROW))
         if len(FlaggedRowsCategory['RmsPostFitFlag']) > 0:
             LOG.debug('Flagged rows by the baseline fluctuation (post-fit) =%s ' % FlaggedRowsCategory['RmsPostFitFlag'])
         # Pre-fit running mean
         LOG.info('Number of rows flagged by the difference from running mean (pre-fit) = %d /%d' %
-                 (len(FlaggedRowsCategory['RunMeanPreFitFlag']), nrow))
+                 (len(FlaggedRowsCategory['RunMeanPreFitFlag']), NROW))
         if len(FlaggedRowsCategory['RunMeanPreFitFlag']) > 0:
             LOG.debug('Flagged rows by the difference from running mean (pre-fit) =%s ' % FlaggedRowsCategory['RunMeanPreFitFlag'])
         # Post-fit running mean
         if is_baselined:
             LOG.info('Number of rows flagged by the difference from running mean (post-fit) = %d /%d' %
-                     (len(FlaggedRowsCategory['RunMeanPostFitFlag']), nrow))
+                     (len(FlaggedRowsCategory['RunMeanPostFitFlag']), NROW))
         if len(FlaggedRowsCategory['RunMeanPostFitFlag']) > 0:
             LOG.debug('Flagged rows by the difference from running mean (post-fit) =%s ' % FlaggedRowsCategory['RunMeanPostFitFlag'])
         # Pre-fit expected RMS
-        LOG.info('Number of rows flagged by the expected RMS (pre-fit) = %d /%d' % (len(FlaggedRowsCategory['RmsExpectedPreFitFlag']), nrow))
+        LOG.info('Number of rows flagged by the expected RMS (pre-fit) = %d /%d' % (len(FlaggedRowsCategory['RmsExpectedPreFitFlag']), NROW))
         if len(FlaggedRowsCategory['RmsExpectedPreFitFlag']) > 0:
             LOG.debug('Flagged rows by the expected RMS (pre-fit) =%s ' % FlaggedRowsCategory['RmsExpectedPreFitFlag'])
         # Post-fit expected RMS
         if is_baselined:
             LOG.info('Number of rows flagged by the expected RMS (post-fit) = %d /%d' %
-                     (len(FlaggedRowsCategory['RmsExpectedPostFitFlag']), nrow))
+                     (len(FlaggedRowsCategory['RmsExpectedPostFitFlag']), NROW))
         if len(FlaggedRowsCategory['RmsExpectedPostFitFlag']) > 0:
             LOG.debug('Flagged rows by the expected RMS (post-fit) =%s ' % FlaggedRowsCategory['RmsExpectedPostFitFlag'])
 
         # All categories
-        LOG.info('Number of rows flagged by all active categories = %d /%d' % (len(FlaggedRows), nrow))
+        LOG.info('Number of rows flagged by all active categories = %d /%d' % (len(FlaggedRows), NROW))
         if len(FlaggedRows) > 0:
             LOG.debug('Final Flagged rows by all active categories =%s ' % FlaggedRows)
 
