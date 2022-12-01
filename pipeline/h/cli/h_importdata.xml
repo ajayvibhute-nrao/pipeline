@@ -37,46 +37,25 @@
                 <value/>
             </param>
 
-            <param name="pipelinemode" type="string">
-                <shortdescription>The pipeline operating mode</shortdescription>
-                <description>The pipeline operating mode. In 'automatic' mode the pipeline
-                    determines the values of all context defined pipeline inputs
-                    automatically. In 'interactive' mode the user can set the pipeline
-                    context defined parameters manually. In 'getinputs' mode the user
-                    can check the settings of all pipeline parameters without running
-                    the task.
-                </description>
-
-                <value>automatic</value>
-                <allowed kind="enum">
-                    <value>automatic</value>
-                    <value>interactive</value>
-                    <value>getinputs</value>
-                </allowed>
-            </param>
-
-            <param name="asis" subparam="true" type="string">
+            <param name="asis" type="string">
                 <shortdescription>Extra ASDM tables to convert as is</shortdescription>
                 <description>ASDM tables to convert as is
                     default: 'Antenna Station Receiver CalAtmosphere'
-                    Can only be set in pipelinemode='interactive'
                     example: 'Receiver', ''
                 </description>
                 <value/>
             </param>
 
-            <param name="process_caldevice" subparam="true" type="bool">
+            <param name="process_caldevice" type="bool">
                 <shortdescription>Import the caldevice table from the ASDM</shortdescription>
                 <description>Ingest the ASDM caldevice table.
-                    Can only be set in pipelinemode='interactive'
                 </description>
                 <value>False</value>
             </param>
 
-            <param name="overwrite" subparam="true" type="bool">
+            <param name="overwrite" type="bool">
                 <shortdescription>Overwrite existing files on import</shortdescription>
                 <description>Overwrite existing files on import.
-                    Can only be set in pipelinemode='interactive'.
                     When converting ASDM to MS, if overwrite=False and the MS
                     already exists in output directory, then this existing MS
                     dataset will be used instead.
@@ -84,15 +63,15 @@
                 <value>False</value>
             </param>
 
-            <param name="nocopy" subparam="true" type="bool">
+            <param name="nocopy" type="bool">
                 <shortdescription>Disable copying of MS to working directory</shortdescription>
                 <description>When importing an MS, disable copying of the MS to the working
-                    directory.  Can only be set in pipelinemode='interactive'.
+                    directory.
                 </description>
                 <value>False</value>
             </param>
 
-            <param name="bdfflags" subparam="true" type="bool">
+            <param name="bdfflags" type="bool">
                 <shortdescription>Apply BDF flags on import</shortdescription>
                 <description>Apply BDF flags on import. Can only be set in 
                     pipelinemode='interactive'.
@@ -108,7 +87,7 @@
                 <value>False</value>
             </param>
 
-            <param name="ocorr_mode" subparam="true" type="string">
+            <param name="ocorr_mode" type="string">
                 <shortdescription>Correlation data mode</shortdescription>
                 <description>Read in cross- and auto-correlation data(ca), cross-
                     correlation data only (co), or autocorrelation data only (ao).
@@ -131,69 +110,19 @@
                 </allowed>
             </param>
 
-            <param name="dryrun" subparam="true" type="bool">
+            <param name="dryrun" type="bool">
                 <shortdescription>Run the task (False) or display task command (True)</shortdescription>
                 <description>Run the task (False) or display task command (True)</description>
                 <value>False</value>
             </param>
 
-            <param name="acceptresults" subparam="true" type="bool">
+            <param name="acceptresults" type="bool">
                 <shortdescription>Add the results into the pipeline context</shortdescription>
                 <description>Add the results into the pipeline context</description>
                 <value>True</value>
             </param>
 
             <constraints>
-                <when param="pipelinemode">
-                    <equals type="string" value="automatic">
-                    </equals>
-                    <equals type="string" value="interactive">
-                        <default param="asis">
-                            <value type="string"/>
-                        </default>
-                        <default param="ocorr_mode">
-                            <value type="string">ca</value>
-                        </default>
-                        <default param="process_caldevice">
-                            <value type="bool">False</value>
-                        </default>
-                        <default param="overwrite">
-                            <value type="bool">False</value>
-                        </default>
-                        <default param="nocopy">
-                            <value type="bool">False</value>
-                        </default>
-                        <default param="bdfflags">
-                            <value type="bool">True</value>
-                        </default>
-                        <default param="dryrun">
-                            <value type="bool">False</value>
-                        </default>
-                        <default param="acceptresults">
-                            <value type="bool">True</value>
-                        </default>
-                    </equals>
-                    <equals type="string" value="getinputs">
-                        <default param="asis">
-                            <value type="string"/>
-                        </default>
-                        <default param="ocorr_mode">
-                            <value type="string">ca</value>
-                        </default>
-                        <default param="process_caldevice">
-                            <value type="bool">False</value>
-                        </default>
-                        <default param="overwrite">
-                            <value type="bool">False</value>
-                        </default>
-                        <default param="nocopy">
-                            <value type="bool">False</value>
-                        </default>
-                        <default param="bdfflags">
-                            <value type="bool">True</value>
-                        </default>
-                    </equals>
-                </when>
             </constraints>
 
         </input>
@@ -218,18 +147,12 @@ Examples
 
    h_importdata(vis=['../rawdata/uid___A002_X30a93d_X43e.tar.gz'])
 
-4. Check the h_importdata inputs, then import the data:
-
-   myvislist = ['uid___A002_X30a93d_X43e.ms', 'uid_A002_x30a93d_X44e.ms']
-   h_importdata(vis=myvislist, pipelinemode='getinputs')
-   h_importdata(vis=myvislist)
-
-5. Load an ASDM but check the results before accepting them into the context.
+4. Load an ASDM but check the results before accepting them into the context.
    results = h_importdata(vis=['uid___A002_X30a93d_X43e.ms'],
                           acceptresults=False)
    results.accept()
 
-6. Run in dryrun mode before running for real
+5. Run in dryrun mode before running for real
     results = h_importdata(vis=['uid___A002_X30a93d_X43e.ms'], dryrun=True)
     results = h_importdata(vis=['uid___A002_X30a93d_X43e.ms'])
         </example>

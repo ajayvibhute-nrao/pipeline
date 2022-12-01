@@ -5,7 +5,7 @@ from casatasks import casalog
 from .. import utils
 
 
-def h_importdata(vis=None, session=None, pipelinemode=None, asis=None, process_caldevice=None, overwrite=None,
+def h_importdata(vis=None, session=None, asis=None, process_caldevice=None, overwrite=None,
                  nocopy=None, bdfflags=None, lazy=None, ocorr_mode=None, createmms=None, dryrun=None,
                  acceptresults=None):
 

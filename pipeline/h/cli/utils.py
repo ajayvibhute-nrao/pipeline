@@ -56,7 +56,7 @@ def get_heuristic(arg):
 
 
 def execute_task(context, casa_task, casa_args):
-    pipelinemode = casa_args.get('pipelinemode', None)
+    pipelinemode = casa_args.get('pipelinemode', None) #TODO: remove this line when pipelinemode is removed in all tasks.
     dry_run = casa_args.get('dryrun', None)
     accept_results = casa_args.get('acceptresults', True)
 
@@ -64,6 +64,7 @@ def execute_task(context, casa_task, casa_args):
     task_inputs = _get_task_inputs(casa_task, context, casa_args)
 
     # print them if necessary
+    # TODO: remove this block when pipelinemode is removed in all tasks.
     if pipelinemode == 'getinputs':
         _print_inputs(casa_task, casa_args, task_inputs)
         return None
