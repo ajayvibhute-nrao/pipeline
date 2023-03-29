@@ -22,6 +22,7 @@ import pipeline.infrastructure.executeppr as almappr
 import pipeline.infrastructure.executevlappr as vlappr
 import pipeline.infrastructure.logging as logging
 from pipeline.infrastructure.utils import shutdown_plotms, get_casa_session_details
+import pipeline.infrastructure.mpihelpers as mpihelpers
 
 LOG = infrastructure.get_logger(__name__)
 
@@ -117,6 +118,8 @@ class PipelineRegression(object):
 
             # switch from the pytest-call working directory to the root folder for this test.
             os.chdir(self.output_dir)
+            mpihelpers.mpiclient.push_command_request(f'os.chdir({self.output_dir!r})',
+                                                      block=True, target_server=mpihelpers.mpi_server_list)
 
             # create the sub-directory structure for this test and switch to "working/"
             dd_list = ['products', 'working', 'rawdata'] if ppr else ['products', 'working']
@@ -126,6 +129,7 @@ class PipelineRegression(object):
                 except FileExistsError:
                     pass
             os.chdir('working')
+            mpihelpers.mpiclient.push_command_request("os.chdir('working')", block=True, target_server=mpihelpers.mpi_server_list)
 
             # PIPE-1301: shut down the existing plotms process to avoid side-effects from changing CWD.
             # This is implemented as a workaround for CAS-13626
@@ -161,6 +165,8 @@ class PipelineRegression(object):
             self.__reset_logfiles(casa_logfile=last_casa_logfile)
 
             os.chdir(self.current_path)
+            mpihelpers.mpiclient.push_command_request(f'os.chdir({self.current_path!r})',
+                                                      block=True, target_server=mpihelpers.mpi_server_list)
             
             # clean up if requested
             if self.remove_workdir and os.path.isdir(self.output_dir):
