@@ -31,7 +31,6 @@ class VLARestoreDataInputs(restoredata.RestoreDataInputs):
 
         self.gainmap = gainmap
 
-
 @task_registry.set_equivalent_casa_task('hifv_restoredata')
 class VLARestoreData(restoredata.RestoreData):
 
@@ -71,15 +70,35 @@ class VLARestoreData(restoredata.RestoreData):
         else:
             pipemanifest = self._do_get_manifest('*pipeline_manifest.xml', '*cal*pipeline_manifest.xml')
 
+        # Retrieve smoothing and spectral line spws information from the manifest
+        spws_to_smooth = None  # If not found in the manifest, assume old data.
+        specline_spws = 'none'
+        params = None
+        ms_name = "{}.ms".format(os.path.basename(vislist[0]))
+        for asdm in pipemanifest.get_ous().findall(f".//asdm[@name=\'{ms_name}\']"):
+            params = getattr(asdm.find('restoredata'), 'attrib', None)
+        if params:
+            spws_to_smooth = params.get('smoothed_spws', None)
+            specline_spws = params.get('specline_spws', 'none')
+
+            LOG.debug("Found smoothed_spws: {} and specline_spws: {} in the manifest".format(spws_to_smooth, specline_spws))
+        else:
+            LOG.debug("Didn't find smoothed_spws, specline_spws in the manifest.")
+
+        # If there was an empty string, indicating no specline spws, in the manifest,
+        # set the specline_spws to 'none' for hifv_importdata.
+        if len(specline_spws) == 0:
+            specline_spws = 'none'
+
         # Convert ASDMS assumed to be on disk in rawdata_dir. After this step
         # has been completed the MS and MS.flagversions directories will exist
         # and MS,flagversions will contain a copy of the original MS flags,
         # Flags.Original.
         #    TBD: Add error handling
-        import_results = self._do_importasdm(sessionlist=sessionlist, vislist=vislist)
+        import_results = self._do_importasdm(sessionlist=sessionlist, vislist=vislist, specline_spws=specline_spws)
 
         for ms in self.inputs.context.observing_run.measurement_sets:
-            hanning_results = self._do_hanningsmooth()
+            self._do_hanningsmooth(spws_to_smooth=spws_to_smooth)
 
         # Restore final MS.flagversions and flags
         self._do_restore_flags(pipemanifest)
@@ -102,13 +121,14 @@ class VLARestoreData(restoredata.RestoreData):
 
     # Override generic method and use an ALMA specific one. Not much difference
     # now but should simplify parameters in future
-    def _do_importasdm(self, sessionlist, vislist):
+    def _do_importasdm(self, sessionlist, vislist, specline_spws):
         inputs = self.inputs
         container = vdp.InputsContainer(
             importdata.VLAImportData, inputs.context,
             vis=vislist, session=sessionlist, save_flagonline=False,
             lazy=inputs.lazy, bdfflags=inputs.bdfflags,
-            asis=inputs.asis, ocorr_mode=inputs.ocorr_mode)
+            asis=inputs.asis, ocorr_mode=inputs.ocorr_mode,
+            specline_spws=specline_spws)
         importdata_task = importdata.VLAImportData(container)
         return self._executor.execute(importdata_task, merge=True)
 
@@ -162,8 +182,9 @@ class VLARestoreData(restoredata.RestoreData):
                 LOG.error("Application of final flags failed for %s" % ms.basename)
                 raise
 
-    def _do_hanningsmooth(self):
-        container = vdp.InputsContainer(hanning.Hanning, self.inputs.context)
+    def _do_hanningsmooth(self, spws_to_smooth):
+        container = vdp.InputsContainer(hanning.Hanning, self.inputs.context,
+                                        spws_to_smooth=spws_to_smooth)
         hanning_task = hanning.Hanning(container)
         return self._executor.execute(hanning_task, merge=True)
 

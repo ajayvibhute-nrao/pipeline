@@ -6,7 +6,6 @@ Created on 9 Jan 2014
 # Do not evaluate type annotations at definition time.
 from __future__ import annotations
 
-import shutil
 import collections
 import datetime
 import functools
@@ -14,8 +13,9 @@ import math
 import operator
 import os
 import re
+import shutil
 import traceback
-from typing import List, Tuple, TYPE_CHECKING
+from typing import TYPE_CHECKING, Dict, List, Tuple, Union
 
 import numpy as np
 from scipy import interpolate
@@ -23,7 +23,6 @@ from scipy.special import erf
 
 import pipeline.domain as domain
 import pipeline.domain.measures as measures
-from pipeline.domain.measurementset import MeasurementSet
 import pipeline.infrastructure.basetask
 import pipeline.infrastructure.logging as logging
 import pipeline.infrastructure.pipelineqa as pqa
@@ -31,17 +30,22 @@ import pipeline.infrastructure.renderer.rendererutils as rutils
 import pipeline.infrastructure.utils as utils
 import pipeline.qa.checksource as checksource
 from pipeline.domain.datatable import OnlineFlagIndex
+from pipeline.domain.measurementset import MeasurementSet
+from pipeline.hsd.heuristics.rasterscan import RasterScanHeuristicsResult
+from pipeline.hsd.tasks.imaging.resultobjects import SDImagingResultItem
+from pipeline.hsd.tasks.importdata.importdata import SDImportDataResults
 from pipeline.infrastructure import casa_tools
 
 if TYPE_CHECKING:
+    from pipeline.domain.singledish import MSReductionGroupMember
     from pipeline.hif.tasks.gaincal.common import GaincalResults
     from pipeline.hif.tasks.polcal.polcalworker import PolcalWorkerResults
+    from pipeline.hsd.tasks.baseline.baseline import SDBaselineResults
     from pipeline.hsd.tasks.imaging.resultobjects import SDImagingResultItem
     from pipeline.infrastructure.launcher import Context
 
 __all__ = ['score_polintents',                                # ALMA specific
            'score_bands',                                     # ALMA specific
-           'score_bwswitching',                               # ALMA specific
            'score_science_spw_names',                         # ALMA specific
            'score_tsysspwmap',                                # ALMA specific
            'score_number_antenna_offsets',                    # ALMA specific
@@ -61,11 +65,13 @@ __all__ = ['score_polintents',                                # ALMA specific
            'score_checksources',                              # ALMA specific
            'score_gfluxscale_k_spw',                          # ALMA specific
            'score_fluxservice',                               # ALMA specific
+           'score_observing_modes',                           # ALMA specific
            'score_renorm',                                    # ALMA IF specific
            'score_polcal_gain_ratio',                         # ALMA IF specific
            'score_polcal_gain_ratio_rms',                     # ALMA IF specific
            'score_polcal_leakage',                            # ALMA IF specific
            'score_polcal_residual_pol',                       # ALMA IF specific
+           'score_polcal_results',                            # ALMA IF specific
            'score_file_exists',
            'score_path_exists',
            'score_flags_exist',
@@ -89,10 +95,12 @@ __all__ = ['score_polintents',                                # ALMA specific
            'score_ms_history_entries_present',
            'score_contiguous_session',
            'score_multiply',
-           'score_mom8_fc_image']
+           'score_mom8_fc_image',
+           'score_iersstate',
+           'score_tsysflagcontamination_contamination_flagged',
+           'score_tsysflagcontamination_external_heuristic']
 
 LOG = logging.get_logger(__name__)
-
 
 # - utility functions --------------------------------------------------------------------------------------------------
 
@@ -406,74 +414,67 @@ def score_ms_history_entries_present(all_mses, mses_with_history):
 
 
 @log_qa
-def score_bwswitching(mses):
+def score_observing_modes(mses: List[MeasurementSet]) -> List[pqa.QAScore]:
     """
-    Score a MeasurementSet object based on the presence of
-    bandwidth switching observings. For bandwidth switched
-    observations the TARGET and PHASE spws are different.
-    """
-    nophasecals_all = set()   # track any spws that have no phase calibration across all MSes
-    num_b2b = 0    # number of MSes that have bandwidth switching in the B2B mode
-    num_bwsw = 0   # number of MSes that have bandwidth switching not in the B2B mode
-    complaints = []
+    This QA heuristic evaluates a list of measurement sets, creating a QA score
+    for each MS, and returning the aggregate list of QA scores for all MSes.
+    Each MS is scored based on consistency checks between their registered
+    Observing Mode(s) and e.g. the presence of differential gain SpWs / fields.
 
-    # analyse each MS
+    Args:
+        mses: list of measurement sets to score.
+
+    Returns:
+        List of QA scores.
+    """
+    # Create separate score for each MS.
+    scores = []
     for ms in mses:
-        # Get the science spws
-        scispws = {spw.id for spw in ms.get_spectral_windows(science_windows_only=True)}
+        # If the Observing Modes include "band to band", perform a few validity
+        # checks w.r.t. the presence of DIFFGAIN* fields and diffgain SpW setup:
+        if 'BandToBand Interferometry' in ms.observing_modes:
+            if ms.get_diffgain_mode() != 'B2B':
+                score = 0.0
+                shortmsg = 'Incorrect Observing Mode'
+                longmsg = f'Incorrect BandToBand Observing Mode, {ms.basename} does not contain a DIFFGAIN* intent' \
+                          f' and/or SpW setup consistent with band-to-band.'
+            elif len(ms.get_fields(intent="DIFFGAINREF,DIFFGAINSRC")) > 1:
+                score = 0.0
+                shortmsg = 'Too many DIFFGAIN* fields'
+                longmsg = f'Unable to process BandToBand dataset {ms.basename}, found more than 1 DIFFGAIN* field'
+            else:
+                score = 0.9
+                shortmsg = 'BandToBand mode used'
+                longmsg = f'BandToBand mode used in {ms.basename}'
 
-        # Get phase calibrator science spw ids
-        phasespws = []
-        for scan in ms.get_scans(scan_intent='PHASE'):
-            phasespws.extend([spw.id for spw in scan.spws])
-        phasespws = set(phasespws).intersection(scispws)
+        # If the Observing Modes do not include "band to band", but the MS
+        # contains a DIFFGAIN* intent and a SpW setup consistent with
+        # band-to-band, then lower the score.
+        elif 'BandToBand Interferometry' not in ms.observing_modes and ms.get_diffgain_mode() == 'B2B':
+            score = 0.0
+            shortmsg = 'Incorrect Observing Mode'
+            longmsg = f'Incorrect Observing Mode, unexpectedly found a BandToBand DIFFGAIN* intent in {ms.basename}'
 
-        # Get science target science spw ids
-        targetspws = []
-        for scan in ms.get_scans(scan_intent='TARGET'):
-            targetspws.extend([spw.id for spw in scan.spws])
-        targetspws = set(targetspws).intersection(scispws)
+        # If the Observing Modes include "bandwidth switching", then lower the
+        # score, since processing these data has not yet been validated.
+        elif 'BandwidthSwitching Interferometry' in ms.observing_modes:
+            score = 0.0
+            shortmsg = 'BandwidthSwitching mode used'
+            longmsg = f'BandwidthSwitching mode used in {ms.basename}'
 
-        # Determine the difference between the two
-        nophasecals = targetspws.difference(phasespws)
-        if len(nophasecals) == 0:
-            continue
-
-        nophasecals_all.update(nophasecals)
-
-        # the following section is invoked for B2B and BWSW modes
-        diffgain_mode = ms.get_diffgain_mode()
-        if diffgain_mode == 'B2B':
-            num_b2b += 1
-            complaints.append('%s uses the B2B mode' % ms.basename)
-        elif diffgain_mode == 'BWSW':
-            num_bwsw += 1
-            complaints.append('%s contains no phase calibrations for target spws %s' %
-                              (ms.basename, utils.commafy(list(nophasecals), quotes=False)))
-
-    if num_bwsw == 0 and num_b2b == 0:
-        longmsg = ('Phase calibrations found for all target spws in %s.' % (
-            utils.commafy([ms.basename for ms in mses], quotes=False)))
-        shortmsg = 'Phase calibrations found for all target spws'
-        score = 1.0
-    else:
-        longmsg = '%s.' % utils.commafy(complaints, False)
-        if num_bwsw > 0:   # at least one MS has no phase calibration and is not in a B2B mode
-            shortmsg = 'No phase calibrations found for target spws %s' % list(nophasecals_all)
-            if num_bwsw > 1:
-                shortmsg += ' in %i MSes' % num_bwsw
-            score = 0.0   # indicates that this mode is currently not supported by the pipeline
+        # If all validity checks are passed, score the MS as ok.
         else:
-            shortmsg = 'B2B mode'
-            if num_b2b > 1:
-                shortmsg += ' in %i MSes' % num_b2b
-            score = 0.9
+            score = 1.0
+            shortmsg = 'Observing mode(s) ok.'
+            longmsg = f'Observing mode(s) ok for {ms.basename}'
 
-    origin = pqa.QAOrigin(metric_name='score_bwswitching',
-                          metric_score=score,
-                          metric_units='MS score based on the number of spws without phase calibrators')
+        # Append score for current MS.
+        origin = pqa.QAOrigin(metric_name='score_observing_modes',
+                              metric_score=score,
+                              metric_units='MS score based on the observing modes')
+        scores.append(pqa.QAScore(score, longmsg=longmsg, shortmsg=shortmsg, origin=origin))
 
-    return pqa.QAScore(score, longmsg=longmsg, shortmsg=shortmsg, origin=origin)
+    return scores
 
 
 @log_qa
@@ -1168,39 +1169,42 @@ def score_total_data_vla_delay(filename, m):
 
 
 @log_qa
-def score_vla_flux_residual_rms(rmsmeanvalues):
+def score_vla_flux_residual_rms(fractional_residuals, num_spws, spixl):
     """
-    Take the RMS values of the residuals.
-    Input is a list of tuples with (rms, mean, count) per sources
+    score_vla_flux_residual_rms: calculates the score for pipeline task hifv_fluxboot
+
+    output: returns QAscore
+    --------- parameter descriptions ---------------------------------------------
+    fractional_residuals: Take the RMS values of the residuals.
+    nums_spws: number of spws
+    spixl: list of a spectral index
     """
 
-    scores = []
-    rmsvalues = []
-    counts = []
-    for rms, mean, count in rmsmeanvalues:
-        sourcescore = 1.0 - (0.01 * count)
-        rmsvalues.append(rms)
-        counts.append(float(count))
+    # PIPE-119, part a
+    max_res = max(max(res) for res in fractional_residuals)
+    if max_res < 0.01:
+        score = 1.0
+    else:
+        score = 1.0 - max_res
 
-        if sourcescore < 0.0:
-            sourcescore = 0.0
+    # PIPE-119 part b
+    for res in fractional_residuals:
+        if max(np.abs(res))> 0.3:
+            LOG.warning("Fractional residuals are > 0.3")
+            break
 
-        scores.append(sourcescore)
-
-    countfractions = np.array(counts) / np.sum(counts)
-
-    # Weighted average per sources
-    try:
-        score = np.average(scores, weights=countfractions)
-    except Exception as e:
-        score = 0.0
+    # PIPE-119 part c
+    bool_spix = [True if eval(spix) < -3 or eval(spix) > 2 else False for spix in spixl]
+    if num_spws > 1 and all(bool_spix):
+        score = score - 0.5
+        LOG.warning("spix for a band/s is <-3 or >2, reducing score by 0.5")
 
     if score < 0.0:
         score = 0.0
 
     # Set score message and origin
     try:
-        longmsg = 'Max rms of the residuals is {!s}'.format(np.max(rmsvalues))
+        longmsg = 'Max rms of the residuals is {!s}'.format(max_res)
     except Exception as e:
         longmsg = 'No max rms.'
     shortmsg = longmsg
@@ -1392,8 +1396,8 @@ def score_wvrgcal(ms_name, dataresult):
         if WVRinfo.flag:
             flagant_list.append(WVRinfo.antenna)
 
-    # limits for disc and rms triggers - 
-    # same as hard coded in wvrg_qa to make the remcloud 
+    # limits for disc and rms triggers -
+    # same as hard coded in wvrg_qa to make the remcloud
     # trigger result object boolean
     disc_max = 500 # in um
     rms_max = 500 # in um
@@ -1411,7 +1415,7 @@ def score_wvrgcal(ms_name, dataresult):
 
     if score > 1.0:
         # if nothing else score passes will be >1.0
-        # truncate to 1.0 - ratio_score now holding improvement 
+        # truncate to 1.0 - ratio_score now holding improvement
         score = 1.0
         if len(flagant_list) > 0 or len(disc_limit) > 0 or len(rms_limit) > 0 or dataresult.PHnoisy is True:
             score = 0.9  # i.e. to blue as a maximum value
@@ -1440,7 +1444,7 @@ def score_wvrgcal(ms_name, dataresult):
                 score = linear_score(score, 0.0, 0.9, 0.67, 0.9)
                 # i.e. inputs will be truncated to between 0.0 and 0.9, linfited to be then between 0.67 and 0.9 - blue
 
-    # now for scores < 1.0 
+    # now for scores < 1.0
     elif score < 1.0:
         qa_messages.append('No WVR improvement')  # PIPE-1837 message changed, now below
 
@@ -1457,7 +1461,7 @@ def score_wvrgcal(ms_name, dataresult):
 
         else:
             score = 0.66
-            reduceBy = 0.0  # initiate due to PIPE-1837 if/else loops 
+            reduceBy = 0.0  # initiate due to PIPE-1837 if/else loops
             if len(flagant_list) > 0 or len(disc_limit) > 0 or len(rms_limit) > 0 :
                 # now adjust 0.1 per bad entry
                 reduceBy += len(flagant_list)*0.1
@@ -1472,14 +1476,14 @@ def score_wvrgcal(ms_name, dataresult):
                 if len(rms_limit) > 0:
                     qa_messages.append('Elevated rms value(s)')
 
-            # PIPE-1837 before final yellow scoring we assess if the 
+            # PIPE-1837 before final yellow scoring we assess if the
             # phase rms from wvrg_qa was 'good' i.e. <1 radian
-            # but only when there are no other WVR soln issues, i.e. 
+            # but only when there are no other WVR soln issues, i.e.
             # disc or rms are below the fixed limits - note
             # message changes explicitly if only BP is 'good' or both BP and Phase
             # technically the phase can be noisy due to SNR, not atmospheric variations
             if len(disc_limit) == 0 and len(rms_limit) == 0:
-                # here we would check if initscore > 0.X: "limit' 
+                # here we would check if initscore > 0.X: "limit'
                 if dataresult.BPgood:
                     qa_messages.append('Bandpass ' + ('and Phase ' if dataresult.PHgood else '') +
                                        'calibrator atmospheric phase stability appears to be good')
@@ -1491,14 +1495,14 @@ def score_wvrgcal(ms_name, dataresult):
                     qa_messages.append('Check atmospheric phase stability')
                     # if disc and rms didn't trigger but phase stability not reported as good - still yellow
                     score = linear_score(score, 0.0, 0.66, 0.34, 0.66)
-  
+
             # Otherwise now we are back to yellow when disc or rms also triggered on any ant and append message now
             else:
                 qa_messages.append('Check atmospheric phase stability')
                 score = linear_score(score, 0.0, 0.66, 0.34, 0.66)
                 # i.e. inputs will be truncated to between 0.0 and 0.66, linfited to be then between 0.34 and 0.66
 
-    # join the short messages for the QA score (are these stored?? ) 
+    # join the short messages for the QA score (are these stored?? )
     qa_mesg = ' - '.join(qa_messages)
 
     if qa_mesg:
@@ -1506,7 +1510,7 @@ def score_wvrgcal(ms_name, dataresult):
     else:
         longmsg = 'phase RMS improvement was %0.2f for %s' % (wvr_score, ms_name)
 
-    # should be made always 
+    # should be made always
     shortmsg = '%0.2fx improvement' % wvr_score
 
     origin = pqa.QAOrigin(metric_name='score_wvrgcal',
@@ -1868,23 +1872,23 @@ def score_phaseup_spw_median_snr_for_phase(ms, field, spw, median_snr, snr_thres
     if median_snr <= 0.3 * snr_threshold:
         score = rutils.SCORE_THRESHOLD_ERROR
         shortmsg = 'Low median SNR'
-        longmsg = f'For {ms.basename}, field={field} (intent=PHASE), SpW={spw}, the median achieved SNR ({median_snr:.1f}) is <= 30% of the' \
-                  f' phase SNR threshold ({snr_threshold:.1f}).'
+        longmsg = f'For {ms.basename}, field={field} (intent=PHASE), SpW={spw}, the median achieved SNR' \
+                  f' ({median_snr:.1f}) is <= 30% of the phase SNR threshold ({snr_threshold:.1f}).'
     elif median_snr <= 0.5 * snr_threshold:
         score = rutils.SCORE_THRESHOLD_WARNING
         shortmsg = 'Low median SNR'
-        longmsg = f'For {ms.basename}, field={field} (intent=PHASE), SpW={spw}, the median achieved SNR ({median_snr:.1f}) is <= 50% of the' \
-                  f' phase SNR threshold ({snr_threshold:.1f}).'
+        longmsg = f'For {ms.basename}, field={field} (intent=PHASE), SpW={spw}, the median achieved SNR' \
+                  f' ({median_snr:.1f}) is <= 50% of the phase SNR threshold ({snr_threshold:.1f}).'
     elif median_snr <= 0.75 * snr_threshold:
         score = rutils.SCORE_THRESHOLD_SUBOPTIMAL
         shortmsg = 'Low median SNR'
-        longmsg = f'For {ms.basename}, field={field} (intent=PHASE), SpW={spw}, the median achieved SNR ({median_snr:.1f}) is <= 75% of the' \
-                  f' phase SNR threshold ({snr_threshold:.1f}).'
+        longmsg = f'For {ms.basename}, field={field} (intent=PHASE), SpW={spw}, the median achieved SNR' \
+                  f' ({median_snr:.1f}) is <= 75% of the phase SNR threshold ({snr_threshold:.1f}).'
     else:
         score = 1.0
         shortmsg = 'Median SNR is ok'
-        longmsg = f'For {ms.basename}, field={field} (intent=PHASE), SpW={spw}, the median achieved SNR ({median_snr:.1f}) is > 75% of the' \
-                  f' phase SNR threshold ({snr_threshold:.1f}).'
+        longmsg = f'For {ms.basename}, field={field} (intent=PHASE), SpW={spw}, the median achieved SNR' \
+                  f' ({median_snr:.1f}) is > 75% of the phase SNR threshold ({snr_threshold:.1f}).'
 
     origin = pqa.QAOrigin(metric_name='score_phaseup_spw_median_snr',
                           metric_score=median_snr,
@@ -1991,8 +1995,8 @@ def score_decoherence_assessment(ms: MeasurementSet, phaserms_results, outlier_a
     phase_stability_origin = pqa.QAOrigin(metric_name='Phase stability',
                                           metric_score=phasermscycle_p80,
                                           metric_units='Degrees')
-       
-    return pqa.QAScore(base_score, longmsg=longmsg, shortmsg=shortmsg, vis=ms.basename, origin=phase_stability_origin, 
+
+    return pqa.QAScore(base_score, longmsg=longmsg, shortmsg=shortmsg, vis=ms.basename, origin=phase_stability_origin,
                        weblog_location=pqa.WebLogLocation.ACCORDION)
 
 
@@ -2005,23 +2009,23 @@ def score_phaseup_spw_median_snr_for_check(ms, field, spw, median_snr, snr_thres
     if median_snr <= 0.3 * snr_threshold:
         score = 0.7
         shortmsg = 'Low median SNR'
-        longmsg = f'For {ms.basename}, field={field} (intent=CHECK), SpW={spw}, the median achieved SNR ({median_snr:.1f}) is <= 30% of the' \
-                  f' phase SNR threshold ({snr_threshold:.1f}).'
+        longmsg = f'For {ms.basename}, field={field} (intent=CHECK), SpW={spw}, the median achieved SNR' \
+                  f' ({median_snr:.1f}) is <= 30% of the phase SNR threshold ({snr_threshold:.1f}).'
     elif median_snr <= 0.5 * snr_threshold:
         score = 0.8
         shortmsg = 'Low median SNR'
-        longmsg = f'For {ms.basename}, field={field} (intent=CHECK), SpW={spw}, the median achieved SNR ({median_snr:.1f}) is <= 50% of the' \
-                  f' phase SNR threshold ({snr_threshold:.1f}).'
+        longmsg = f'For {ms.basename}, field={field} (intent=CHECK), SpW={spw}, the median achieved SNR' \
+                  f' ({median_snr:.1f}) is <= 50% of the phase SNR threshold ({snr_threshold:.1f}).'
     elif median_snr <= 0.75 * snr_threshold:
         score = 0.9
         shortmsg = 'Low median SNR'
-        longmsg = f'For {ms.basename}, field={field} (intent=CHECK), SpW={spw}, the median achieved SNR ({median_snr:.1f}) is <= 75% of the' \
-                  f' phase SNR threshold ({snr_threshold:.1f}).'
+        longmsg = f'For {ms.basename}, field={field} (intent=CHECK), SpW={spw}, the median achieved SNR' \
+                  f' ({median_snr:.1f}) is <= 75% of the phase SNR threshold ({snr_threshold:.1f}).'
     else:
         score = 1.0
         shortmsg = 'Median SNR is ok'
-        longmsg = f'For {ms.basename}, field={field} (intent=CHECK), SpW={spw}, the median achieved SNR ({median_snr:.1f}) is > 75% of the' \
-                  f' phase SNR threshold ({snr_threshold:.1f}).'
+        longmsg = f'For {ms.basename}, field={field} (intent=CHECK), SpW={spw}, the median achieved SNR' \
+                  f' ({median_snr:.1f}) is > 75% of the phase SNR threshold ({snr_threshold:.1f}).'
 
     origin = pqa.QAOrigin(metric_name='score_phaseup_spw_median_snr',
                           metric_score=median_snr,
@@ -2603,38 +2607,344 @@ def score_images_exist(filesdir, imaging_products_only, calimages, targetimages)
     return pqa.QAScore(score, longmsg=longmsg, shortmsg=shortmsg, origin=origin)
 
 
+def get_line_ranges(lines: List[List[Union[float, bool]]]) -> List[Tuple[int, int]]:
+    """Get valid line ranges from list of line properties.
+
+    Args:
+        lines: List of lines. Each line is expressed as at least three
+               values, [center, width, validity_flag], where the line
+               is regarded as valid if validity_flag is True.
+
+    Returns:
+        List of (start, end) channels for valid lines
+    """
+    line_ranges = []
+    for line in lines:
+        center, width, is_valid = line[:3]
+        if is_valid:
+            chan_left = int(np.floor(center - width / 2 + 0.5))
+            chan_right = int(np.floor(center + width / 2 + 0.5))
+            line_ranges.append((chan_left, chan_right))
+
+    return line_ranges
+
+
 @log_qa
-def score_sd_line_detection(group_id_list, spw_id_list, lines_list):
-    detected_spw = []
-    detected_group = []
+def examine_sd_edge_lines(line_ranges: List[Tuple[int, int]], nchan: int, edge: Tuple[int, int] = (0, 0)) -> float:
+    """Examine the existence of lines at edge channels.
 
-    for group_id, spw_id, lines in zip(group_id_list, spw_id_list, lines_list):
-        if any([l[2] for l in lines]):
-            LOG.trace('detected lines exist at group_id %s spw_id %s' % (group_id, spw_id))
-            unique_spw_id = set(spw_id)
-            if len(unique_spw_id) == 1:
-                detected_spw.append(unique_spw_id.pop())
-            else:
-                detected_spw.append(-1)
-            detected_group.append(group_id)
+    This function checks if there are lines that spans edge channels.
+    Excluded channels via edge parameter are taken into account.
 
-    if len(detected_spw) == 0:
-        score = 0.0
-        longmsg = 'No spectral lines were detected'
-        shortmsg = 'No spectral lines were detected'
+    Args:
+        line_ranges: List of line ranges
+        nchan: Number of channels
+        edge: Number of edge channels excluded from both sides
+
+    Returns:
+        True if there are lines that satisfy the condition above.
+        Otherwise, False.
+    """
+    chan_leftmost = min(line[0] for line in line_ranges)
+    chan_rightmost = max(line[1] for line in line_ranges)
+    LOG.debug(
+        'leftmost %s, rightmost %s, nchan %s, edge (%s, %s)',
+        chan_leftmost, chan_rightmost, nchan, edge[0], edge[1]
+    )
+    return chan_leftmost <= edge[0] or nchan - 1 - edge[1] <= chan_rightmost
+
+
+@log_qa
+def examine_sd_wide_lines(line_ranges: List[Tuple[int, int]], nchan: int, edge: Tuple[int, int] = (0, 0)) -> float:
+    """Examine the existence of wide lines.
+
+    This function returns True if there is a line with the width
+    exceeding 1/3 of spw bandwidth. If there are multiple lines
+    and their coverage exceeds the criterion *in total*, the
+    function also returns True. Otherwise, it returns False.
+    Excluded channels via edge parameter are taken into account.
+
+    Args:
+        line_ranges: List of line ranges
+        nchan: Number of channels
+        edge: Number of edge channels excluded from both sides
+
+    Returns:
+        True if wide line exists. Otherwise, Flase. Please see
+        the above description on more detailed explanation of
+        return value.
+    """
+    # see PIPEREQ-304 for the origin of the value
+    fraction = 1 / 3
+
+    mask = np.zeros(nchan, dtype=np.uint8)
+    for line in line_ranges:
+        ch_start = max(line[0], 0)
+        ch_end = min(line[1], nchan - 1) + 1
+        mask[ch_start:ch_end] = 1
+
+    start = edge[0]
+    end = nchan - edge[1]
+    effective_nchan = nchan - sum(edge)
+    line_coverage = np.sum(mask[start:end])
+
+    return line_coverage > effective_nchan * fraction
+
+
+def select_deviation_masks(deviation_masks: dict, reduction_group_member: 'MSReductionGroupMember') -> List[Tuple[int, int]]:
+    """Select deviation masks that belongs to given reduction group member.
+
+    Args:
+        deviation_masks: List of all deviation masks
+        reduction_group_member: Reduction group member instance
+
+    Returns:
+        List of (start, end) channels for selected deviation masks
+    """
+    ms_name = reduction_group_member.ms.basename
+    field_id = reduction_group_member.field_id
+    spw_id = reduction_group_member.spw_id
+    antenna_id = reduction_group_member.antenna_id
+    return deviation_masks[ms_name].get((field_id, antenna_id, spw_id), [])
+
+
+def channel_ranges_for_image(edge: Tuple[int, int], nchan: int, sideband: int, ranges: List[Tuple[int, int]]) -> List[Tuple[int, int]]:
+    """Convert channel ranges in MS coordinate to those in image coordinate.
+
+    Frequency coordinates are different between MS and image product.
+    This method converts channel ranges in MS coordinate into the ranges
+    in image coordinate. The conversion includes the following operations.
+
+        - to reverse channels if spw is LSB
+        - to shift channels by the amount specified by edge parameter
+
+    Args:
+        edge: Number of edge channels excluded
+        nchan: Number of channels
+        sideband: 1 for USB, -1 for LSB
+        ranges: List of two tuples representing channel ranges
+
+    Returns:
+        Converted channel ranges
+    """
+    edge_left, edge_right = edge
+
+    if sideband == -1:
+        # LSB
+        chan_offset = edge_right
+
+        def _reverse_range(x):
+            return nchan - 1 - x
+
+        _ranges_image = (map(_reverse_range, x[::-1]) for x in ranges)
+
     else:
-        score = 1.0
-        if detected_spw.count(-1) == 0:
-            longmsg = 'Spectral lines were detected in spws %s' % (', '.join(map(str, detected_spw)))
-        else:
-            longmsg = 'Spectral lines were detected in ReductionGroups %s' % (','.join(map(str, detected_group)))
-        shortmsg = 'Spectral lines were detected'
+        # USB
+        chan_offset = edge_left
 
-    origin = pqa.QAOrigin(metric_name='score_sd_line_detection',
-                          metric_score=len(detected_spw),
-                          metric_units='Number of spectral lines detected')
+        _ranges_image = ranges
 
-    return pqa.QAScore(score, longmsg=longmsg, shortmsg=shortmsg, origin=origin)
+    # offset channel ranges
+    def _offset_range(x):
+        return x - chan_offset
+
+    _ranges_image = (map(_offset_range, x) for x in _ranges_image)
+
+    return sorted(tuple(x) for x in _ranges_image)
+
+
+@log_qa
+def score_sd_line_detection(reduction_group: dict, result: 'SDBaselineResults') -> List[pqa.QAScore]:
+    """Compute QA score based on the line detection result.
+
+    QA scores are evaluated based on the line detection result for
+    each combination of spw and field individually. Scoring scheme of
+    individual results are as follows:
+
+        - skip scoring if no lines were detected (no QAScore object)
+        - 0.55 if there are lines extends to edge channels
+        - 0.6 if there are lines that covers more than 1/3 of spw
+          bandwidth in total
+        - 1.0 otherwise
+
+    If no lines were detected in any spws/fields so that no QAScore
+    objects were created, this function creates QAScore object with
+    the score of 0.8 and the message indicating that no lines were
+    detected. Therefore, returned list should contain at least one
+    QAScore object.
+
+    In addition to the detected lines, deviation masks are also
+    examined. Score will be 0.65 if deviation masks with any widths
+    exist. Returned QAScore objects are the collection of scores from
+    both spectral lines and deviation masks but they can be
+    differentiated by the associated messages and/or metric units.
+
+    Relevant JIRA tickets:
+        PIPE-2136
+        PIPEREQ-304
+
+    Args:
+        reduction_group: Reduction group
+        result: Result object generated by hsd_baseline stage
+
+    Returns:
+        List of QAScore objects derived from line detection results
+        and/or deviation masks
+    """
+    line_detection_scores = []
+    # deviation_mask_qa_data collects set of (spw_id, antenna_id, masked_ranges)
+    # data per field per EB
+    deviation_mask_qa_data = {}
+    deviation_mask_all = result.outcome['deviation_mask']
+
+    # edge parameter
+    # channels specified by edge will be excluded from resulting images
+    _edge = result.outcome['edge']
+    edge = (_edge, _edge) if isinstance(_edge, int) else tuple(_edge[:2])
+
+    for bl in result.outcome['baselined']:
+        reduction_group_id = bl['group_id']
+        reduction_group_desc = reduction_group[reduction_group_id]
+        member_list = bl['members']
+        field_name = reduction_group_desc.field_name
+        spw = reduction_group_desc[member_list[0]].spw
+        # sideband is 1 for USB, -1 for LSB
+        sideband = int(spw.sideband)
+        nchan = reduction_group_desc.nchan
+
+        # deviation mask
+        for member_id in member_list:
+            reduction_group_member = reduction_group_desc[member_id]
+            deviation_masks = select_deviation_masks(
+                deviation_mask_all, reduction_group_member
+            )
+
+            if deviation_masks:
+                data_per_field = deviation_mask_qa_data.setdefault(field_name, collections.defaultdict(list))
+                spw_id = reduction_group_member.spw_id
+                ms_name = reduction_group_member.ms.origin_ms
+                antenna_name = reduction_group_member.antenna_name
+                data_per_field[ms_name].append((spw_id, antenna_name, deviation_masks))
+
+        # spectral lines
+        lines = get_line_ranges(bl['lines'])
+        if len(lines) > 0:
+            # sort lines by left channel
+            lines.sort(key=operator.itemgetter(0))
+
+            is_edge_line = examine_sd_edge_lines(lines, nchan, edge)
+            is_wide_line = examine_sd_wide_lines(lines, nchan, edge)
+
+            if is_edge_line and is_wide_line:
+                score = 0.55  # min(0.55, 0.6)
+                msg = 'Edge and wide lines were detected'
+            elif is_edge_line:
+                score = 0.55
+                msg = 'Edge line was detected'
+            elif is_wide_line:
+                score = 0.6
+                msg = 'Wide line was detected'
+            else:
+                # detected lines do not harm baseline subtraction
+                score = 1.0
+                msg = 'Line ranges were detected'
+
+            spw_ids = set(reduction_group_desc[m].spw_id for m in member_list)
+            spw_desc = ', '.join(map(str, spw_ids))
+            shortmsg = f'{msg}.'
+            longmsg = f'{msg} in Field {field_name}, Spw {spw_desc}.'
+            lines_image = channel_ranges_for_image(edge, nchan, sideband, lines)
+            metric_value = ';'.join([f'{left}~{right}' for left, right in lines_image])
+            origin = pqa.QAOrigin(metric_name='score_sd_line_detection',
+                                  metric_score=metric_value,
+                                  metric_units='Channel range(s) of detected lines')
+            selection = pqa.TargetDataSelection(spw=set(spw_desc.split(', ')),
+                                                field=set([field_name]),
+                                                intent={'TARGET'})
+            line_detection_scores.append(
+                pqa.QAScore(score, longmsg=longmsg, shortmsg=shortmsg, origin=origin, applies_to=selection)
+            )
+
+    if len(line_detection_scores) == 0:
+        # add new entry with score of 0.8 if no spectral lines
+        # were detected in any spws/fields
+        score = 0.8
+        longmsg = 'No line ranges were detected in all SPWs.'
+        shortmsg = 'No line ranges were detected in all SPWs.'
+
+        origin = pqa.QAOrigin(metric_name='score_sd_line_detection',
+                              metric_score='N/A',
+                              metric_units='Channel range(s) of detected lines')
+        selection = pqa.TargetDataSelection(intent={'TARGET'})
+        line_detection_scores.append(
+            pqa.QAScore(
+                score, longmsg=longmsg, shortmsg=shortmsg,
+                origin=origin, applies_to=selection
+            )
+        )
+
+    # dictionary for spw setup
+    spw_config_dict = {}
+    for reduction_group_desc in reduction_group.values():
+        for reduction_group_member in reduction_group_desc:
+            ms_name = reduction_group_member.ms.origin_ms
+            spw = reduction_group_member.spw
+            spw_id = spw.id
+            nchan = spw.num_channels
+            sideband = int(spw.sideband)
+            dict_for_ms = spw_config_dict.setdefault(ms_name, {})
+            dict_for_spw = dict_for_ms.setdefault(spw_id, {})
+            dict_for_spw['nchan'] = nchan
+            dict_for_spw['sideband'] = sideband
+
+    # generate deviation mask QA scores with merged spws and antennas
+    deviation_mask_scores = []
+    for field_name, data_per_ms in deviation_mask_qa_data.items():
+        for ms_name, data in data_per_ms.items():
+            spw_ids = {x[0] for x in data}
+            antenna_names = {x[1] for x in data}
+
+            # score is fixed to 0.65. See PIPE-2136 and PIPEREQ-304.
+            score = 0.65
+            msg = 'Deviation mask was triggered'
+            shortmsg = f'{msg}.'
+            spw_string = ', '.join(map(str, sorted(spw_ids)))
+            antenna_string = ', '.join(sorted(antenna_names))
+            longmsg = f'{msg} in EB {ms_name}, Field {field_name}, Spw {spw_string}, Antenna {antenna_string}.'
+
+            # get list of unique mask ranges per spw
+            deviation_masks_per_spw = collections.defaultdict(set)
+            for spw_id, _, deviation_mask in data:
+                deviation_masks_per_spw[spw_id].update(map(tuple, deviation_mask))
+
+            # metric value format: spw0:c0~c1:c2~c3,spw1:c4~c5
+            deviation_masks_for_image = []
+            for spw_id, deviation_masks in deviation_masks_per_spw.items():
+                spw_config = spw_config_dict[ms_name][spw_id]
+                nchan = spw_config['nchan']
+                sideband = spw_config['sideband']
+                devmasks_image = channel_ranges_for_image(edge, nchan, sideband, sorted(deviation_masks))
+                deviation_masks_for_image.append((spw_id, devmasks_image))
+
+            metric_value = ','.join([
+                f'{spw_id}:' + ';'.join([f'{left}~{right}' for left, right in sorted(deviation_masks)])
+                for spw_id, deviation_masks in deviation_masks_for_image
+            ])
+            origin = pqa.QAOrigin(metric_name='score_sd_line_detection',
+                                  metric_score=metric_value,
+                                  metric_units='Channel range(s) possibly affected by instrumental instabilities')
+            selection = pqa.TargetDataSelection(vis=set([ms_name]),
+                                                spw=spw_ids,
+                                                field=set([field_name]),
+                                                ant=antenna_names,
+                                                intent={'TARGET'})
+            deviation_mask_scores.append(
+                pqa.QAScore(score, longmsg=longmsg, shortmsg=shortmsg, origin=origin, applies_to=selection)
+            )
+
+    return line_detection_scores + deviation_mask_scores
+
+
 
 @log_qa
 def score_sd_baseline_quality(vis: str, source: str, ant: str, vspw: str,
@@ -2681,6 +2991,7 @@ def score_sd_baseline_quality(vis: str, source: str, ant: str, vspw: str,
                           metric_units='Statistics of binned spectra')
 
     return pqa.QAScore(final_score, longmsg=longmsg, shortmsg=shortmsg, origin=origin)
+
 
 @log_qa
 def score_checksources(mses, fieldname, spwid, imagename, rms, gfluxscale, gfluxscale_err):
@@ -2774,7 +3085,7 @@ def score_checksources(mses, fieldname, spwid, imagename, rms, gfluxscale, gflux
     # Do the fit and compute positions offsets and flux ratios
     fitdict = checksource.checkimage(imagename, rms, refdirection, refflux)
 
-    msnames = ','.join([os.path.basename(ms.name).strip('.ms') for ms in mses])
+    msnames = ','.join(utils.remove_trailing_string(os.path.basename(ms.name), '.ms') for ms in mses)
 
     # Compute the scores the default score is the geometric mean of
     # the position and flux scores if both are available.
@@ -3015,7 +3326,7 @@ def generate_metric_mask(context, result, cs, mask):
         with casa_tools.TableReader(rotable_name) as tb:
             unit_ra = tb.getcolkeyword('OFS_RA', 'UNIT')
             unit_dec = tb.getcolkeyword('OFS_DEC', 'UNIT')
-            tsel = tb.query('SRCTYPE==0&&ANTENNA IN {}&&FIELD_ID IN {}&&IF IN {}'.format(list(_antlist), list(_fieldlist), list(_spwlist)))
+            tsel = tb.query('SRCTYPE==0&&ANTENNA IN {}&&FIELD_ID IN {}&&IF IN {}'.format(utils.list_to_str(_antlist), utils.list_to_str(_fieldlist), utils.list_to_str(_spwlist)))
             ofs_ra.extend(tsel.getcol('OFS_RA'))
             ofs_dec.extend(tsel.getcol('OFS_DEC'))
             rows = tsel.rownumbers()
@@ -3382,8 +3693,8 @@ def score_renorm(result):
         score = 1.0
 
     origin = pqa.QAOrigin(metric_name='score_renormalize',
-                            metric_score=score,
-                            metric_units='')
+                          metric_score=score,
+                          metric_units='')
     return pqa.QAScore(score, longmsg=msg, shortmsg=msg, origin=origin)
 
 
@@ -3628,6 +3939,34 @@ def score_polcal_residual_pol(session_name: str, pfg_result: dict, threshold: fl
 
 
 @log_qa
+def score_polcal_results(session_name: str, caltables: list) -> pqa.QAScore:
+    """
+    This heuristic tests whether calibrations were derived for a polcal session.
+
+    Args:
+        session_name: name of session being evaluated.
+        caltables: list of calibration tables derived for session.
+
+    Returns:
+        QAScore object
+    """
+    if not caltables:
+        score = 0.0
+        longmsg = f"No polarisation calibration derived for session '{session_name}'."
+        shortmsg = "No polarisation calibration for session"
+    else:
+        score = 1.0
+        longmsg = f"Polarisation calibration derived for session '{session_name}'."
+        shortmsg = "Polarisation calibration derived for session"
+
+    origin = pqa.QAOrigin(metric_name='score_polcal_results',
+                          metric_score=score,
+                          metric_units='polarisation caltables')
+
+    return pqa.QAScore(score, longmsg=longmsg, shortmsg=shortmsg, origin=origin)
+
+
+@log_qa
 def score_fluxservice(result):
     """
     If the primary FS query fails and the backup is invoked,
@@ -3772,9 +4111,6 @@ def score_fluxcsv(result):
     return pqa.QAScore(score, longmsg=msg, shortmsg=msg, origin=origin)
 
 
-
-
-
 @log_qa
 def score_mom8_fc_image(mom8_fc_name, mom8_fc_peak_snr, mom8_10_fc_histogram_asymmetry, mom8_fc_max_segment_beams, mom8_fc_frac_max_segment):
     """
@@ -3820,3 +4156,205 @@ def score_mom8_fc_image(mom8_fc_name, mom8_fc_peak_snr, mom8_10_fc_histogram_asy
                           metric_units='Peak SNR / Histogram asymmetry, Max. segment size in beams, Max. segment fraction')
 
     return pqa.QAScore(mom8_fc_final_score, longmsg=longmsg, shortmsg=shortmsg, origin=origin, weblog_location=weblog_location)
+
+
+@log_qa
+def score_rasterscan_correctness_direction_domain_rasterscan_fail(result: SDImportDataResults) -> List[pqa.QAScore]:
+    """Calculate QAScore of direction-domain raster scan heuristics analysis failure in importdata.
+
+    Args:
+        result (SDImportDataResults): instance of SDImportDataResults
+
+    Returns:
+        List[pqa.QAScore]: list of QAScores
+    """
+    msg = 'Direction-domain raster scan analysis failed, fallback to time-domain analysis'
+    return _score_rasterscan_correctness(result.rasterscan_heuristics_results_direction, msg)
+
+
+@log_qa
+def score_rasterscan_correctness_time_domain_rasterscan_fail(result: SDImportDataResults) -> List[pqa.QAScore]:
+    """Calculate QAScore of time-domain raster scan heuristics analysis failure in importdata.
+
+    Args:
+        result (SDImportDataResults): instance of SDImportDataResults
+
+    Returns:
+        List[pqa.QAScore]: list of QAScores
+    """
+    msg = 'Time-domain raster scan analysis issue detected. Failed to identify gap between raster map iteration'
+    return _score_rasterscan_correctness(result.rasterscan_heuristics_results_time, msg)
+
+
+@log_qa
+def score_rasterscan_correctness_imaging_raster_gap(result: SDImagingResultItem) -> List[pqa.QAScore]:
+    """Calculate QAScore of gap existence in raster pattern of imaging.
+
+    Args:
+        result (SDImagingResultItem): instance of SDImagingResultItem
+
+    Returns:
+        List[pqa.QAScore]: list of QAScores
+    """
+    msg = 'Unable to identify gap between raster map iteration'
+    return _score_rasterscan_correctness(result.rasterscan_heuristics_results_rgap, msg)
+
+
+@log_qa
+def score_rasterscan_correctness_imaging_raster_analysis_incomplete(result: SDImagingResultItem) -> List[pqa.QAScore]:
+    """Calculate QAScore when raster scan analysis was incomplete in imaging.
+
+    Args:
+        result (SDImagingResultItem): instance of SDImagingResultItem
+
+    Returns:
+        List[pqa.QAScore]: list of QAScores
+    """
+    msg = 'Raster scan analysis incomplete. Skipping calculation of theoretical image RMS'
+    return _score_rasterscan_correctness(result.rasterscan_heuristics_results_incomp, msg)
+
+
+def _score_rasterscan_correctness(rasterscan_heuristics_results: Dict[str, RasterScanHeuristicsResult], msg: str) -> List[pqa.QAScore]:
+    """Generate score of raster scan correctness of importdata or imaging.
+
+    Args:
+        rasterscan_heuristics_results (Dict[str, RasterScanHeuristicsResult]): Dictionary of raster heuristics result objects
+            treats QAScore of raster scan analysis.
+        msg (str): short message for QA
+
+    Returns:
+        List[pqa.QAScore]: lists contains QAScore objects.
+    """
+
+    qa_scores = []  # [pqa.QAScore]
+
+    # converting rasterscan_heuristics_results to QA score
+    for _execblock_id, _rasterscan_heuristics_results_list in rasterscan_heuristics_results.items():
+        for _results_list in _rasterscan_heuristics_results_list:
+            _failed_ants = np.unique(_results_list.get_antennas_rasterscan_failed())
+            if len(_failed_ants) > 0:
+                qa_scores.append(_rasterscan_failed_per_eb(_execblock_id, _failed_ants, msg))
+
+    return qa_scores
+
+
+def _rasterscan_failed_per_eb(execblock_id:str, failed_ants: list[str], msg: str) -> 'pqa.QAScore':
+    """Return an object which has FAILED information in raster scan analysis.
+
+    Args:
+        execblock_id (str): Execute Block ID
+        failed_ants (list[str]): List of antenna names
+        msg: short message for QA
+
+    Returns:
+        pqa.QAScore: QA score object
+    """
+    SCORE_FAIL = 0.8
+    longmsg = msg + f' : EB:{execblock_id}:{",".join(failed_ants)}'
+    origin = pqa.QAOrigin(metric_name='score_rasterscan_correctness',
+                        metric_score=SCORE_FAIL,
+                        metric_units='raster scan correctness')
+    return pqa.QAScore(SCORE_FAIL, longmsg=longmsg, shortmsg=msg, origin=origin)
+
+
+@log_qa
+def score_tsysflagcontamination_contamination_flagged(vis, summaries) -> pqa.QAScore:
+    """
+    Calculate a score for the hifa_tsysflagcontamination task based on whether
+    any line contamination was flagged.
+
+    0% flagged  -> 1
+    >0% flagged -> 0.9
+    """
+    frac_flagged = calc_frac_newly_flagged(summaries)
+
+    if frac_flagged:
+        score = 0.9
+        longmsg = f'Tsys line contamination detected in {vis}.'
+        shortmsg = 'Tsys contamination flagged'
+    else:
+        score = 1.0
+        longmsg = f'No Tsys line contamination detected in {vis}.'
+        shortmsg = 'No Tsys line contamination'
+
+    origin = pqa.QAOrigin(metric_name='score_tsys_line_contamination_flagged',
+                          metric_score=frac_flagged,
+                          metric_units='Fraction of Tsys data that was identified as line contamination and flagged')
+    return pqa.QAScore(
+        score,
+        longmsg=longmsg,
+        shortmsg=shortmsg,
+        vis=os.path.basename(vis),
+        origin=origin,
+        applies_to=pqa.TargetDataSelection(vis={vis})
+    )
+
+
+@log_qa
+def score_tsysflagcontamination_external_heuristic(foreign_qascores: List[pqa.QAScore]) -> List[pqa.QAScore]:
+    """
+    Adopt QA scores that originate from the Tsysflag line contamination
+    heuristic.
+
+    The QA scores are generated in an external heuristic. This metric
+    is here mainly to log the QA scores to console for non-weblog runs
+    via the @log_qa decorator.
+    """
+    origin = pqa.QAOrigin(
+        metric_name="score_tsysflagcontamination_external_heuristic",
+        metric_score="N/A",
+        metric_units="",
+    )
+    qascores = []
+    for fq in foreign_qascores:
+        adopted_qascore = pqa.QAScore(
+            score=fq.score,
+            shortmsg=fq.shortmsg,
+            longmsg=fq.longmsg,
+            applies_to=fq.applies_to,
+            origin=origin
+        )
+        qascores.append(adopted_qascore)
+    return qascores
+
+
+@log_qa
+def score_iersstate(mses: List[domain.MeasurementSet]) -> List[pqa.QAScore]:
+    """
+    Check state of IERS tables relative to observation date
+    """
+
+    iers_info = utils.IERSInfo()
+    # reorder MSes by start time
+    by_start = sorted(mses,
+                      key=lambda m: utils.get_epoch_as_datetime(m.start_time))
+
+    # create an interval for each one, including our tolerance
+    scores = []
+    for ms in by_start:
+        longmsg = (f"Dates for {ms.basename} fully covered by IERSeop2000.")
+        shortmsg = "MS dates fully covered by IERSeop2000."
+        time_end = utils.get_epoch_as_datetime(ms.end_time)
+
+        if iers_info.validate_date(time_end):
+            score = 1.0
+        elif iers_info.date_message_type(time_end) == "INFO":
+            score = 0.9
+            longmsg = (f"Dates for {ms.basename} not fully covered by IERSeop2000. CASA will use IERSpredict.")
+            shortmsg = "MS dates not fully covered by IERSeop2000. CASA will use IERSpredict."
+        elif iers_info.date_message_type(time_end) == "WARN":
+            score = 0.5
+            longmsg = (f"Dates for {ms.basename} not fully covered by IERSeop2000. CASA will use IERSpredict.")
+            shortmsg = "MS dates not fully covered by IERSeop2000. CASA will use IERSpredict."
+        else:
+            score = 0.3
+            longmsg = (f"Dates for {ms.basename} not fully covered by IERSeop2000. Please update your data repository.")
+            shortmsg = "MS dates not fully covered by IERSpredict. Please update your data repository."
+
+        origin = pqa.QAOrigin(metric_name='score_iersstate',
+                              metric_score=score,
+                              metric_units='state of IERS tables relative to observation date')
+
+        scores.append(pqa.QAScore(score, longmsg=longmsg, shortmsg=shortmsg, vis=ms.basename, origin=origin))
+
+    return scores

@@ -4,32 +4,24 @@ import pipeline.h.cli.utils as utils
 
 
 @utils.cli_wrapper
-def hifv_hanning(vis=None):
+def hifv_hanning(vis=None, maser_detection=None):
 
-    """
-    hifv_hanning ---- Hanning smoothing on a dataset
+    """Hanning smoothing on a dataset.
 
-    The hifv_hanning task will hanning smooth a VLA dataset
+    The hifv_hanning task will hanning smooth a VLA dataset.
 
+    Args:
+        vis: The list of input MeasurementSets. Defaults to the list of MeasurementSets specified in the h_init or hifv_importdata task.
 
+        maser_detection: Run maser detect algorithm on spectral line windows. Defaults to True.
 
-    Output:
+    Returns:
+        The results object for the pipeline task is returned.
 
-    results -- The results object for the pipeline task is returned.
+    Examples:
+        1. Run the task to execute hanning smoothing on a VLA CASA pipeline loaded MeasurementSet:
 
-
-    --------- parameter descriptions ---------------------------------------------
-
-    vis           The list of input MeasurementSets. Defaults to the list of MeasurementSets
-                  specified in the h_init or hifv_importdata task.
-
-    --------- examples -----------------------------------------------------------
-
-
-    1. Run the task to execute hanning smoothing on a VLA CASA pipeline loaded MeasurementSet.
-
-    >>> hifv_hanning()
-
+        >>> hifv_hanning()
 
     """
 
