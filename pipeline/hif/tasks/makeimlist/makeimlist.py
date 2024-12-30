@@ -1,6 +1,12 @@
 import copy
+import numpy as np
 import os
 import operator
+
+import matplotlib.pyplot as plt
+from scipy.cluster.vq import kmeans
+import scipy.cluster.hierarchy as hc
+from pipeline.infrastructure.casa_tools import msmd
 
 import pipeline.domain.measures as measures
 import pipeline.infrastructure as infrastructure
@@ -1338,6 +1344,28 @@ class MakeImList(basetask.StandardTaskTemplate):
                 LOG.info(info_msg)
                 result.set_info({'msg': info_msg, 'intent': 'CHECK', 'specmode': inputs.specmode})
 
+        # PIPE-684: mosaic gridder for VLA
+        if inputs.context.project_summary.telescope in ('VLA', 'JVLA', 'EVLA'):
+            mosaic_groups, single_fields = self._get_mosaic_groups()
+            targets_to_remove = set()
+            for i in range(result.num_targets):
+                if i in targets_to_remove:
+                    continue
+
+                current_field = result.targets[i]["field"]
+
+                for mosaic_group in mosaic_groups:
+                    if current_field in mosaic_group:
+                        result.targets[i]["field"] = ",".join(mosaic_group)
+                        result.targets[i]["gridder"] = 'mosaic'
+                        for ii in range(i+1, result.num_targets):
+                            if result.targets[ii]["field"] in mosaic_group:
+                                targets_to_remove.add(ii)
+                                expected_num_targets = expected_num_targets - 1
+
+            for i in sorted(targets_to_remove, reverse=True):
+                del result.targets[i]
+
         # Record total number of expected clean targets
         result.set_expected_num_targets(expected_num_targets)
 
@@ -1402,6 +1430,42 @@ class MakeImList(basetask.StandardTaskTemplate):
 
         return drcorrect
 
+    def _get_mosaic_groups(self):
+        "Return mosaic groups"
+        vis = self.inputs.vis[0]
+        msmd.open(vis)
+        fieldids = msmd.fieldsforintent(f"*{self.inputs.intent}*")
+
+        fieldnames = msmd.namesforfields(fieldids)
+        ra = []
+        dec = []
+        for fid in fieldids:
+            phasecenter_dict = msmd.phasecenter(fieldid=fid)
+            ra.append(phasecenter_dict['m0']['value']*180.0/np.pi)
+            dec.append(phasecenter_dict['m1']['value']*180.0/np.pi)
+
+        hpbw = 42.0/10.0*60.0
+
+        mosaic_groups, single_fields = self.create_mosaic_groups(np.array(ra), np.array(dec), np.array(fieldnames), np.array(fieldids), hpbw, overlap_tol=0.9)
+
+        return mosaic_groups, single_fields
+
+    def create_mosaic_groups(self, ra_arr, dec_arr, names, ids, hpbw, overlap_tol=0.9):
+        "Create mosaic groups given pointings"
+        pointings = np.vstack((ra_arr, dec_arr)).T
+        Z = hc.linkage(pointings, method='single', optimal_ordering=True)
+        clusters = hc.fcluster(Z, t=hpbw*overlap_tol/3600.0, criterion='distance')
+        unique_groups = np.unique(clusters)
+        single_fields = []
+        mosaics = []
+        for group in unique_groups:
+            indices = np.where(clusters == group)
+            if len(indices[0]) > 1:
+                mosaics.append(names[indices[0]].tolist())
+            else:
+                single_fields.append(str(names[indices[0][0]]))
+
+        return mosaics, single_fields
 
 # maps intent and specmode Inputs parameters to textual description of execution context.
 _DESCRIPTIONS = {
