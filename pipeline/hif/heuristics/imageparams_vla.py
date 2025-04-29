@@ -81,10 +81,9 @@ class ImageParamsHeuristicsVLA(ImageParamsHeuristics):
             spwids = sorted(set(spwspec.split(',')), key=int) # list
         else:
             spwids = self.spwids # set
-        #
+
         qa = casa_tools.quanta
-        #
-        LOG.info('Computing uvrange heuristics for field="{:s}", spwsids={:s}'.format(
+        LOG.info('Computing uvrange heuristics for field="{!s}", spwsids={!s}'.format(
             field, ','.join([str(spw) for spw in spwids])))
 
         # Can it be that more than one visibility (ms file) is used?

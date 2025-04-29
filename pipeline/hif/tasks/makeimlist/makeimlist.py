@@ -879,7 +879,7 @@ class MakeImList(basetask.StandardTaskTemplate):
                                     # Get a field domain object. Make sure that it has the necessary intent. Otherwise the list of spw IDs
                                     # will not match with the available science spw IDs.
                                     # Using all intents (inputs.intent) here. Further filtering is performed in the next block.
-                                    field_domain_objs = ms_domain_obj.get_fields(field_intent[0], intent=inputs.intent)
+                                    field_domain_objs = ms_domain_obj.get_fields(name=field_intent[0], intent=inputs.intent)
                                     if field_domain_objs != []:
                                         field_domain_obj = field_domain_objs[0]
                                         # Get all science spw IDs for this field and record the ones that are present in this MS
@@ -1458,7 +1458,13 @@ class MakeImList(basetask.StandardTaskTemplate):
                                 bl_ratio = None
                                 if uvrange is None:
                                     try:
-                                        uvrange, bl_ratio = self.heuristics.uvrange(field=field_intent[0], spwspec=actual_spwspec)
+                                        if imaging_mode in ['VLA', 'JVLA', 'EVLA'] and gridder == "mosaic":
+                                            ms_domain_obj = inputs.context.observing_run.get_ms(vis)
+                                            fids = [str(f.id) for f in ms_domain_obj.fields]
+                                            field = ",".join(fids)
+                                            uvrange, bl_ratio = self.heuristics.uvrange(field=field, spwspec=actual_spwspec)
+                                        else:
+                                            uvrange, bl_ratio = self.heuristics.uvrange(field=field_intent[0], spwspec=actual_spwspec)
                                     except Exception as ex:
                                         # After PIPE-2266, an exception is unlikely to occur because a null-selection condition has been excluded.
                                         # Nevertheless, we retain this exception handler as an extra precaution.

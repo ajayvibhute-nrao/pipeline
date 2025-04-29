@@ -435,9 +435,15 @@ class ImageParamsHeuristics(object):
                             try:
                                 taql = f"{'||'.join(['ANTENNA1==%d' % i for i in antenna_ids[os.path.basename(vis)]])}&&" \
                                        f"{'||'.join(['ANTENNA2==%d' % i for i in antenna_ids[os.path.basename(vis)]])}"
-                                rtn = casa_tools.imager.selectvis(vis=vis,
-                                                                  field=field, spw=real_spwid, scan=scanids,
+                                # PIPE-684: If a mosaic is found, the field names of all fields in the mosaic will be made consistent.
+                                # However, the field IDs will remain unaffected, so it is recommended to pass FIDs instead of field names.
+
+                                fids = [f.id for f in ms.get_fields(name=field)]
+
+                                rtn = casa_tools.imager.selectvis(vis=vis, field=fids,
+                                                                  spw=real_spwid, scan=scanids,
                                                                   taql=taql, usescratch=False, writeaccess=False)
+
                                 if rtn is True:
                                     # flag to say that imager has some valid data to work
                                     # on
@@ -516,11 +522,15 @@ class ImageParamsHeuristics(object):
                             _, phasecenter = self.phasecenter(field_ids, vislist=valid_vis_list, shift_to_nearest_field=shift,
                                                               primary_beam=largest_primary_beam_size, intent=intent)
                         do_parallel = mpihelpers.parse_mpi_input_parameter(parallel)
+                        # PIPE-684: Replacing field name with fids
+                        fids = [str(f.id) for f in ms.get_fields(name=field)]
+                        fids = ",".join(fids)
+
                         paramList = ImagerParameters(msname=valid_vis_list,
                                                      scan=valid_scanids_list,
                                                      antenna=valid_antenna_ids_list,
                                                      spw=valid_real_spwid_list,
-                                                     field=field,
+                                                     field=fids,
                                                      phasecenter=phasecenter,
                                                      imagename=tmp_psf_filename,
                                                      imsize=imsize,
@@ -664,7 +674,8 @@ class ImageParamsHeuristics(object):
                             antenna_ids = self.antenna_ids(field_intent[1], [os.path.basename(vis)])
                             taql = f"{'||'.join(['ANTENNA1==%d' % i for i in antenna_ids[os.path.basename(vis)]])}&&" \
                                    f"{'||'.join(['ANTENNA2==%d' % i for i in antenna_ids[os.path.basename(vis)]])}"
-                            rtn = casa_tools.imager.selectvis(vis=vis, field=field_intent[0],
+                            # taking out field=field_intent[0], just for testing PIPE-684
+                            rtn = casa_tools.imager.selectvis(vis=vis,
                                                               taql=taql, spw=real_spwspec,
                                                               scan=scanids, usescratch=False, writeaccess=False)
                             if rtn is True:
@@ -999,7 +1010,7 @@ class ImageParamsHeuristics(object):
             LOG.error('Image Heuristics Ephemeris Object Check: Field %s not found.' % (field))
             raise Exception('Image Heuristics Ephemeris Object Check: Field %s not found.' % (field))
         else:
-            source_name = ms.get_fields(field)[0].source.name
+            source_name = ms.get_fields(name=field)[0].source.name
             is_eph_obj = False
             for source in ms.sources:
                 if (source.name == source_name) and (source.is_eph_obj):
@@ -1832,7 +1843,7 @@ class ImageParamsHeuristics(object):
 
                     # For multi-tuning EBs, a field may be observed in just a subset of
                     # science spws. Filter out spws not applicable to this field.
-                    field_dos = ms.get_fields(field, intent=intent)
+                    field_dos = ms.get_fields(name=field, intent=intent)
                     # field(s) not in MS
                     if not field_dos:
                         continue

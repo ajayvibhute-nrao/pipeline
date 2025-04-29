@@ -567,8 +567,10 @@ class testBPdcals(basetask.StandardTaskTemplate):
                               'interp': [''],
                               'spwmap': [],
                               'parang': self.parang}
-
-        fields = delay_field_select_string.split(',')
+        if delay_field_select_string:
+            fields = delay_field_select_string.split(',')
+        else:
+            fields = []
         for fieldidstring in fields:
             fieldid = int(fieldidstring)
             uvrangestring = uvrange(self.setjy_results, fieldid)
@@ -631,8 +633,11 @@ class testBPdcals(basetask.StandardTaskTemplate):
                               'interp': [''],
                               'spwmap': [],
                               'parang': self.parang}
-
-        for fieldidstring in delay_field_select_string.split(','):
+        if delay_field_select_string:
+            fields = delay_field_select_string.strip().split(',')
+        else:
+            fields = []
+        for fieldidstring in fields:
             fieldid = int(fieldidstring)
             uvrangestring = uvrange(self.setjy_results, fieldid)
             delaycal_task_args['field'] = fieldidstring

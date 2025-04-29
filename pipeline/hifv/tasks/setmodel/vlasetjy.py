@@ -178,7 +178,8 @@ class VLASetjyInputs(vdp.StandardInputs):
         for field_arg in utils.safe_split(self.field):
 
             # Field names may resolve to multiple field IDs
-            fields = self.ms.get_fields(task_arg=field_arg, intent=self.intent)
+
+            fields = self.ms.get_fields(name=field_arg, intent=self.intent)
             field_ids = {str(field.id) for field in fields}
             field_names = {field.name for field in fields}
 
@@ -243,7 +244,7 @@ class VLASetjyInputs(vdp.StandardInputs):
         field_names = []
         for field in utils.safe_split(self.field):
             if str(field).isdigit():
-                matching_fields = self.ms.get_fields(field)
+                matching_fields = self.ms.get_fields(field_id=int(field))
                 assert len(matching_fields) == 1
                 field_names.append(matching_fields[0].name)
             else:
@@ -345,7 +346,7 @@ class VLASetjy(basetask.StandardTaskTemplate):
         # Return early if the field has no data of the required intent. This
         # could be the case when given multiple MSes, one of which could be
         # without an amplitude calibrator for instance.
-        if not inputs.ms.get_fields(inputs.field, intent=inputs.intent):
+        if not inputs.ms.get_fields(name=inputs.field, intent=inputs.intent):
             LOG.warning('Field(s) \'%s\' in %s have no data with intent %s' %
                         (inputs.field, inputs.ms.basename, inputs.intent))
             return result
@@ -385,7 +386,7 @@ class VLASetjy(basetask.StandardTaskTemplate):
 
         for i, fields in enumerate(standard_source_fields):
             for myfield in fields:
-                domainfield = m.get_fields(myfield)[0]
+                domainfield = m.get_fields(field_id=myfield)[0]
                 if 'AMPLITUDE' in domainfield.intents:
                     inputs.field = myfield
                     # Use the domain object to get the actual field id, ***NOT*** the index
@@ -410,7 +411,7 @@ class VLASetjy(basetask.StandardTaskTemplate):
 
                         model_image = standard_source_names[i] + '_' + EVLA_band + '.im'
 
-                        LOG.info("Setting model for field " + str(m.get_fields()[myfield].id)
+                        LOG.info("Setting model for field " + str(domainfield.id)
                                  + " spw "+str(spw.id) + " using " + model_image)
 
                         if self.inputs.model:
@@ -458,7 +459,7 @@ class VLASetjy(basetask.StandardTaskTemplate):
             setjy_dict.pop('format')
             for field_id in setjy_dict:
                 setjy_dict[field_id].pop('fieldName')
-                field = self.inputs.ms.get_fields(field_id)[0]
+                field = self.inputs.ms.get_fields(field_id=int(field_id))[0]
 
                 if inputs.refspectra[1] == -1:
                     for spw_id in setjy_dict[field_id]:
