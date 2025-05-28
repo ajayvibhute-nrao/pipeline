@@ -333,13 +333,22 @@ class CleanBase(basetask.StandardTaskTemplate):
         # based on additional context or heuristics.
         tclean_specmode = inputs.specmode if inputs.specmode != 'cont' else 'mfs'
 
+        if 'VLA' in inputs.context.project_summary.telescope and inputs.field:
+            ms = inputs.context.observing_run.get_ms(inputs.vis[0])
+            fieldlist = ms.get_fields(name=inputs.field)
+            fieldids = [str(f.id) for f in fieldlist]
+            field = ",".join(fieldids)
+        else:
+            field = inputs.field
+
         # Common tclean parameters
+
         tclean_job_parameters = {
             'vis':           inputs.vis,
             'imagename':     '%s.%s.iter%s' % (os.path.basename(inputs.imagename), inputs.stokes, iter),
             'datacolumn':    inputs.datacolumn,
             'antenna':       inputs.antenna,
-            'field':         inputs.field,
+            'field':         field,
             'spw':           real_spwsel,
             'intent':        utils.to_CASA_intent(inputs.ms[0], inputs.intent),
             'specmode':      tclean_specmode,

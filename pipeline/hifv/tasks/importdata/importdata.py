@@ -3,6 +3,10 @@ import os
 import shutil
 
 import numpy
+from astropy.coordinates import SkyCoord
+import astropy.units as u
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import connected_components
 
 import pipeline.h.tasks.importdata.importdata as importdata
 import pipeline.infrastructure as infrastructure
@@ -237,7 +241,112 @@ class SerialVLAImportData(importdata.ImportData):
             for spw in mset.get_all_spectral_windows():
                 LOG.debug("SPW ID {}: {}".format(spw.id, spw.specline_window))
 
+        hpbw = 42.0 / 10.0 * 60.0
+        overlap_tol = 1.5
+        for ms in myresults.mses:
+            fields = ms.fields
+            ra = []
+            dec = []
+            fieldnames = []
+            fieldids = []
+            for field in fields:
+                ra.append(field.ra)
+                dec.append(field.dec.replace(".", ":", 2))
+                fieldnames.append(field.name)
+                fieldids.append(field.id)
+            coords = SkyCoord(ra, dec, unit=(u.hourangle, u.deg))
+            idx_a, idx_b, _, _ = coords.search_around_sky(coords, hpbw * overlap_tol * u.arcsec)
+            groups = self.merge_pairs(list(zip(idx_a, idx_b)))
+            for group in groups:
+                mosaic_fields = []
+                if len(group) > 1:
+                    for fid in group:
+                        field = ms.get_fields(fid)
+                        mosaic_fields.append(field[0].name)
+                    mosaic_fieldname = self.get_common_substring(mosaic_fields)
+                    for fid in group:
+                        field = ms.get_fields(fid)[0]
+                        field.name = mosaic_fieldname
+                        field.source.name = mosaic_fieldname
         return myresults
+
+    def merge_pairs(self, pairs):
+        """Merge connected pairs into groups of directly/indirectly connected elements.
+
+        Args:
+            pairs (list of tuple): A list of pairs (tuples) where each tuple (a, b)
+                                represents a connection between elements `a` and `b`.
+
+        Returns:
+            list of list: A list of groups, where each group is a list of connected elements.
+
+        Example:
+            >>> merge_pairs([(1, 2), (2, 3), (4, 5), (6, 7), (5, 6)])
+            [[1, 2, 3], [4, 5, 6, 7]]
+        """
+
+        if not pairs:
+            return []
+
+        # Create unique ID mapping
+        unique_ids = {x for pair in pairs for x in pair}
+        id_map = {id_: i for i, id_ in enumerate(unique_ids)}
+
+        # Create adjacency matrix
+        n = len(unique_ids)
+        adjacency_matrix = numpy.zeros((n, n), dtype=bool)
+
+        for a, b in pairs:
+            adjacency_matrix[id_map[a], id_map[b]] = True
+            adjacency_matrix[id_map[b], id_map[a]] = True
+
+        # Find connected components
+        graph = csr_matrix(adjacency_matrix)
+        n_components, labels = connected_components(csgraph=graph, directed=False)
+
+        # Group elements based on components
+        clusters = {i: [] for i in range(n_components)}
+        for id_, label in zip(unique_ids, labels):
+            clusters[label].append(id_)
+
+        return list(clusters.values())
+
+    def get_all_substrings(self, s: str) -> set[str]:
+        """
+        Generate all non-empty substrings of the input string.
+
+        Args:
+            s (str): The input string.
+
+        Returns:
+            set[str]: A set containing all unique non-empty substrings of the input string.
+        """
+
+        return {s[i:j] for i in range(len(s)) for j in range(i + 1, len(s) + 1)}
+
+    def get_common_substring(self, strings: list[str]) -> str:
+        """
+        Return the longest common substring shared by all strings in the input list.
+
+        Args:
+            strings (list[str]): A list of strings to find the common substring in.
+
+        Returns:
+            str: The longest common substring found in all strings. If there is no common
+                substring, returns an empty string.
+        """
+
+        if not strings:
+            return ""
+
+        common = self.get_all_substrings(strings[0])
+
+        for s in strings[1:]:
+            common &= self.get_all_substrings(s)
+            if not common:
+                return ""
+
+        return max(common, key=len)
 
     def _do_importasdm(self, asdm):
         inputs = self.inputs

@@ -1042,10 +1042,15 @@ class Fluxboot(basetask.StandardTaskTemplate):
 
         scanlist = [int(scan) for scan in calibrator_scan_select_string.split(',')]
         scanids_perband = ','.join([str(scan.id) for scan in m.get_scans(scan_id=scanlist, spw=spw)])
+        field_str = ''
+        if field:
+            fieldlist = m.get_fields(field)
+            fieldids = [str(f.id) for f in fieldlist]
+            field_str = ",".join(fieldids)
 
         task_args = {'vis': calMs,
                      'caltable': caltable,
-                     'field': field,
+                     'field': field_str,
                      'spw': spw,
                      'intent': '',
                      'selectdata': False,
