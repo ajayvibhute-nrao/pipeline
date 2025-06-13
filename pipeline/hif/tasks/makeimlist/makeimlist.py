@@ -1546,28 +1546,6 @@ class MakeImList(basetask.StandardTaskTemplate):
                 LOG.info(info_msg)
                 result.set_info({'msg': info_msg, 'intent': 'CHECK', 'specmode': inputs.specmode})
 
-        # PIPE-684: mosaic gridder for VLA
-        if inputs.context.project_summary.telescope in ('VLA', 'JVLA', 'EVLA'):
-            mosaic_groups, single_fields = self._get_mosaic_groups()
-            targets_to_remove = set()
-            for i in range(result.num_targets):
-                if i in targets_to_remove:
-                    continue
-
-                current_field = result.targets[i]["field"]
-
-                for mosaic_group in mosaic_groups:
-                    if current_field in mosaic_group:
-                        result.targets[i]["field"] = ",".join(mosaic_group)
-                        result.targets[i]["gridder"] = 'mosaic'
-                        for ii in range(i+1, result.num_targets):
-                            if result.targets[ii]["field"] in mosaic_group:
-                                targets_to_remove.add(ii)
-                                expected_num_targets = expected_num_targets - 1
-
-            for i in sorted(targets_to_remove, reverse=True):
-                del result.targets[i]
-
         # Record total number of expected clean targets
         result.set_expected_num_targets(expected_num_targets)
 

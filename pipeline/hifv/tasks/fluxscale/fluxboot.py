@@ -1045,7 +1045,7 @@ class Fluxboot(basetask.StandardTaskTemplate):
         scanids_perband = ','.join([str(scan.id) for scan in m.get_scans(scan_id=scanlist, spw=spw)])
         field_str = ''
         if field:
-            fieldlist = m.get_fields(field)
+            fieldlist = m.get_fields(name=field)
             fieldids = [str(f.id) for f in fieldlist]
             field_str = ",".join(fieldids)
 
