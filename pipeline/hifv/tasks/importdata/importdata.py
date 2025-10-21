@@ -265,11 +265,12 @@ class SerialVLAImportData(importdata.ImportData):
             coords = SkyCoord(ra, dec, unit=(u.hourangle, u.deg))
             idx_a, idx_b, _, _ = coords.search_around_sky(coords, hpbw * overlap_tol * u.arcsec)
             groups = self.merge_pairs(list(zip(idx_a, idx_b)))
+
             for group in groups:
                 mosaic_fields = []
                 if len(group) > 1:
                     for fid in group:
-                        field = ms.get_fields(fid)
+                        field = ms.get_fields(field_id=int(fid))
                         mosaic_fields.append(field[0].name)
                     mosaic_fieldname = self.get_common_substring(mosaic_fields)
 
