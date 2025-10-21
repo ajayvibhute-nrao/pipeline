@@ -27,7 +27,6 @@ def make_hanning_table(context, results):
 
     # Will hold all the input and output MS(s)
     rows = []
-
     # Loop over the results
     for single_result in results:
         vis = os.path.basename(single_result.inputs['vis'])
@@ -37,7 +36,11 @@ def make_hanning_table(context, results):
                 context.observing_run.virtual_science_spw_ids.get(
                     context.observing_run.real2virtual_spw_id(
                         int(spw.id), ms), 'N/A'), 'N/A')
-            smoothed, reason = single_result.smoothed_spws[spw.id]
+            if spw.id in single_result.smoothed_spws:
+                smoothed, reason = single_result.smoothed_spws[spw.id]
+            else:
+                smoothed = ''
+                reason = ''
             if smoothed:
                 smoothed_str = "Yes"
             else:

@@ -264,10 +264,22 @@ class SerialVLAImportData(importdata.ImportData):
                         field = ms.get_fields(fid)
                         mosaic_fields.append(field[0].name)
                     mosaic_fieldname = self.get_common_substring(mosaic_fields)
+
+                    field_names = []
                     for fid in group:
                         field = ms.get_fields(fid)[0]
+                        field_names.append(field.name.strip('"'))
                         field.name = mosaic_fieldname
                         field.source.name = mosaic_fieldname
+                    updated_data_types_per_source_and_spw = {}
+                    for k, v in ms.data_types_per_source_and_spw.items():
+                        updated_key = k
+                        for fname in field_names:
+                            if k[0] == fname:
+                                updated_key = (k[0].replace(fname, mosaic_fieldname), k[1])
+                                break
+                        updated_data_types_per_source_and_spw[updated_key] = v
+                    ms.data_types_per_source_and_spw = updated_data_types_per_source_and_spw
         return myresults
 
     def merge_pairs(self, pairs):

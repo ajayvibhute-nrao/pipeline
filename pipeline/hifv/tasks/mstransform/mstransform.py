@@ -107,6 +107,14 @@ class VlaMstransform(mst.Mstransform):
         mstransform_args.pop('outputvis_for_line', None)
         mstransform_args.pop('spw_line', None)
         mstransform_args.pop('omit_contline_ms', None)
+
+        if "field" in mstransform_args.keys():
+            ms = inputs.context.observing_run.get_ms(inputs.vis)
+            fieldlist = ms.get_fields(name=mstransform_args["field"])
+            fieldids = [str(f.id) for f in fieldlist]
+            field_str = ",".join(fieldids)
+            mstransform_args["field"] = field_str
+
         mstransform_job = casa_tasks.mstransform(**mstransform_args)
 
         try:

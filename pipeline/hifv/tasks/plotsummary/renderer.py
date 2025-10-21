@@ -501,11 +501,19 @@ class T2_4MDetailsplotsummaryRenderer(basetemplates.T2_4MDetailsDefaultRenderer)
         vis = os.path.basename(result.inputs['vis'])
         output_dir = os.path.join(context.report_dir, 'stage%s' % result.stage_number)
         calto, str_intents = applycal_renderer._get_data_selection_for_plot(context, result, intents)
+        if len(calto.field) != 0:
+            ms = context.observing_run.get_ms(vis)
+            calto_field = ms.get_fields(name=calto.field)[0]
+            fid = calto_field.id
+            kwargs['field'] = fid
+        else:
+            fid = ''
 
         plotter = plotter_cls(context, output_dir, calto, str_intents, **kwargs)
         plots = plotter.plot()
         for plot in plots:
             plot.parameters['intent'] = intents
+            plot.parameters['field'] = str(fid)
 
         d = collections.defaultdict(dict)
         d[vis] = plots

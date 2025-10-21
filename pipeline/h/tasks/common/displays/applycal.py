@@ -75,7 +75,7 @@ class PlotmsLeaf(object):
                 field_id = matching[0].id
                 # in case the arg is an ID, check that returned field doesn't
                 # contain a duplicate name
-                matching_by_name = self._ms.get_fields(field_name)
+                matching_by_name = self._ms.get_fields(name=field_name)
                 if len(matching_by_name) == 1:
                     # if the argument was the field ID but the field name is
                     # unique. Therefore, we can use the field name.
@@ -613,7 +613,7 @@ class FieldBasebandSummaryChart(PlotmsFieldBasebandComposite):
         else:
             field = calto.field
 
-        super().__init__(context, output_dir, calto, xaxis, yaxis, intent=intent, field=field, **kwargs)
+        super().__init__(context, output_dir, calto, xaxis, yaxis, intent=intent, field=str(field), **kwargs)
 
 
 class AmpVsUVSummaryChart(SpwSummaryChart):
