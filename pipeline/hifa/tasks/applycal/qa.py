@@ -154,7 +154,10 @@ class ALMAApplycalQAHandler(pqa.QAPlugin):
         if 'ALMA' not in ms.antenna_array.name:
             return
 
-        pipe356_mode = os.environ.get('PIPE356_QA_MODE', 'ON').upper()
+        # Read QA preset: config.yaml default, env var overrides
+        from pipeline.config import get_pipeline_config
+        pipe356_mode = get_pipeline_config(
+            'heuristics.pipe356_qa_mode', 'ON', env_var='PIPE356_QA_MODE').upper()
         qa_preset = QA_PRESETS[pipe356_mode]
 
         # dict to hold all QA scores, keyed by intended web log destination
