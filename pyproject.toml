@@ -195,11 +195,11 @@ protobuf = "==3.20.*"
 grpcio = ">=1.62"
 six = ">=1.17"
 
-casampi = { version = ">=0.5.5", index = "https://casa-pip.nrao.edu/repository/pypi-group/simple" }
+casatools = { version = ">=6.7.1", index = "https://casa-pip.nrao.edu/repository/pypi-group/simple" }
+casatasks = { version = ">=6.7.1", index = "https://casa-pip.nrao.edu/repository/pypi-group/simple" }
 casaplotms = { version = ">=2.5.3", index = "https://casa-pip.nrao.edu/repository/pypi-group/simple" }
 casaplotserver = { version = ">=1.8.2", index = "https://casa-pip.nrao.edu/repository/pypi-group/simple" }
-casatasks = { version = ">=6.6.6", index = "https://casa-pip.nrao.edu/repository/pypi-group/simple" }
-casatools = { version = ">=6.6.6", index = "https://casa-pip.nrao.edu/repository/pypi-group/simple" }
+casampi = { version = ">=0.5.5", index = "https://casa-pip.nrao.edu/repository/pypi-group/simple" }
 
 [tool.pixi.system-requirements]
 # Sets the minimum macOS runtime to 15.0 (floor, not a build filter).
@@ -210,7 +210,7 @@ macos = "15.0"
 [tool.pixi.tasks]
 # Run unit tests with coverage
 test-unit = """
-PYTHONNOUSERSITE=1 python -m pytest -n logical \
+PYTHONNOUSERSITE=1 python -m pytest -n 0 \
   --cov --cov=pipeline --cov-append \
   --cov-report=html --cov-report=xml \
   pipeline/

@@ -31,3 +31,7 @@ line_profiler           # https://github.com/pyutils/line_profiler
 
 # Dependency Analysis
 johnnydep               # https://pypi.org/project/johnnydep
+
+# Workflow Orchestration (optional — install manually, NOT auto-resolved)
+# prefect>=3.0          # https://docs.prefect.io/v3/ — install with: pip install "prefect>=3.0"
+#                       # Not listed as a hard dep due to packaging version conflicts with conda.

@@ -20,10 +20,9 @@ from pipeline.infrastructure.launcher import current_task_name
 
 if TYPE_CHECKING:
     from typing import Callable
-
     from numpy import floating
-
-    from pipeline.domain import Antenna, AntennaArray, DataDescription, DataType, Field, Polarization, Scan, State
+    from pipeline.domain import (Antenna, AntennaArray, DataDescription,
+                                 DataType, Field, Polarization, Scan, State)
     from pipeline.infrastructure.tablereader import RetrieveByIndexContainer
 
 LOG = infrastructure.logging.get_logger(__name__)

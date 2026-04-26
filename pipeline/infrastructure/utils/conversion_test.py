@@ -16,7 +16,6 @@ from .conversion import (
     mjd_seconds_to_datetime,
     range_to_list,
     safe_split,
-    unix_seconds_to_datetime,
     phasecenter_to_skycoord
 )
 

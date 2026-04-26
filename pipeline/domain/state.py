@@ -370,8 +370,7 @@ class StateFactory:
     observation start time.
     """
     def __init__(self, observatory: str, start: datetime.datetime | None = None) -> None:
-        """
-        Initialize a StateFactory object.
+        """Initialize a StateFactory object.
 
         Args:
             observatory: name of observatory to create State(s) for.
