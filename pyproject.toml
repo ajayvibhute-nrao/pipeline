@@ -163,6 +163,11 @@ addopts = [
     "-v",  # verbose output
 ]
 junit_family = "legacy"
+filterwarnings = [
+    "ignore:Document.async is deprecated:DeprecationWarning",
+    "ignore:XmlObject.async is deprecated:DeprecationWarning",
+    "ignore:PyFITS*:DeprecationWarning:pyfits*",
+]
 
 # Pixi Configuration
 
@@ -252,19 +257,6 @@ build-docs-fast = { cmd = "make html_fast", cwd = "docs" }
 build-pdf = { cmd = "make latexpdf", cwd = "docs" }
 
 # --------------------------------------------------------------------------
-# Feature: CASA ver6.7.1-dev/snapshot — Python 3.12
-# --------------------------------------------------------------------------
-
-[tool.pixi.feature.casa671-py312]
-platforms = ["linux-64", "osx-arm64"]
-
-[tool.pixi.feature.casa671-py312.dependencies]
-python = "3.12.*"
-
-[tool.pixi.feature.casa671-py312.pypi-dependencies]
-casashell = { version = "==6.7.1.*", index = "https://casa-pip.nrao.edu/repository/pypi-group/simple" }
-
-# --------------------------------------------------------------------------
 # Feature: CASA ver6.7.4-dev/snapshot — Python 3.12
 # casatools/casatasks/numpy etc. will be installed as indirect dependencies
 # of casashell; no need to specify them here.
@@ -336,7 +328,6 @@ prefect = ">=3.0"
 default = { features = ["casa675-py312"], solve-group = "casa675-py312" }
 exp = { features = ["casa675-py312", "exp"], solve-group = "casa675-py312" }
 docs = { features = ["docs"], solve-group = "casa675-py312" }
-casa671-py312 = { features = ["casa671-py312"] }
 casa674-py312 = { features = ["casa674-py312"] }
 casa675-py312 = { features = ["casa675-py312"], solve-group = "casa675-py312" }
 casa675-py313 = { features = ["casa675-py313"] }
