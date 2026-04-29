@@ -8,7 +8,6 @@
 
    develdocmd/ways_to_run_the_pipeline.md
    develdocmd/recipes.md
-   develdocmd/demo_prefect_tier0futures.md
    dependencies
    interface
    releases
@@ -46,6 +45,7 @@
    heuristics/field_parameter.md
    heuristics/FlaggingTasks.md
 
+   develdocmd/demo_prefect_tier0futures.md
    notebooks/context.ipynb
    notebooks/tier0dask.ipynb  
 
