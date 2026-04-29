@@ -255,11 +255,30 @@ class Tier0PipelineTask(Executable):
             inputs = self.__task_cls.Inputs(context, **task_args)
             task = self.__task_cls(inputs)
 
-            return lambda: task.execute()
+            # Capture path for deferred cleanup inside the lambda.
+            # The file must remain on disk until after task.execute() returns so
+            # that a Dask worker-crash-and-reschedule can re-read it on retry.
+            # NOTE: on retry, get_executable() is called again and self.logs is
+            # overwritten with a fresh casa_commands_tier0 temp path; any temp
+            # file from the previous (failed) attempt is leaked — acceptable since
+            # it is small and the working directory is cleaned up after the run.
+            task_args_path = self.__task_args_path
 
-        finally:
+            def _run():
+                try:
+                    return task.execute()
+                finally:
+                    if task_args_path and os.path.exists(task_args_path):
+                        os.unlink(task_args_path)
+
+            return _run
+
+        except Exception:
+            # Clean up immediately if get_executable() itself fails (e.g.
+            # context or task_args file unreadable).
             if self.__task_args_path and os.path.exists(self.__task_args_path):
                 os.unlink(self.__task_args_path)
+            raise
 
     def __str__(self):
         return 'Tier0PipelineTask(%s, %s, %s)' % (self.__task_cls, self.__task_args_path, self.__context_path)
