@@ -28,6 +28,7 @@ import pipeline.infrastructure.utils as utils
 from pipeline.hif.heuristics import mosaicoverlap
 from pipeline.infrastructure import casa_tools
 from pipeline.infrastructure.launcher import current_task_name
+from pipeline.infrastructure.mpirunner import call_with_mpi
 from pipeline.infrastructure.utils.conversion import phasecenter_to_skycoord, refcode_to_skyframe
 
 if TYPE_CHECKING:
@@ -567,7 +568,7 @@ class ImageParamsHeuristics:
                             # to the original phase center value.
                             _, phasecenter = self.phasecenter(field_ids, vislist=valid_vis_list, shift_to_nearest_field=shift,
                                                               primary_beam=largest_primary_beam_size, intent=intent)
-                        do_parallel = mpihelpers.parse_mpi_input_parameter(parallel)
+                        do_parallel = mpihelpers.parse_parallel_input_parameter(parallel)
                         paramList = ImagerParameters(msname=valid_vis_list,
                                                      scan=valid_scanids_list,
                                                      antenna=valid_antenna_ids_list,
@@ -598,15 +599,7 @@ class ImageParamsHeuristics:
                         LOG.debug('    uvtaper:   %s', uvtaper)
                         LOG.debug('    robust:    %s', gridder)
                         LOG.debug('    mosweight: %s', mosweight)
-                        if do_parallel:
-                            makepsf_imager = PyParallelContSynthesisImager(params=paramList)
-                        else:
-                            makepsf_imager = PySynthesisImager(params=paramList)
-                        makepsf_imager.initializeImagers()
-                        makepsf_imager.initializeNormalizers()
-                        makepsf_imager.setWeighting()
-                        makepsf_imager.makePSF()
-                        makepsf_imager.deleteTools()
+                        self._run_psf_imager(paramList=paramList, do_parallel=do_parallel)
 
                         with casa_tools.ImageReader('%s.psf' % (tmp_psf_filename)) as image:
                             # Avoid bad PSFs
@@ -645,6 +638,35 @@ class ImageParamsHeuristics:
             smallest_beam = 'invalid'
 
         return smallest_beam, copy.deepcopy(local_known_beams)
+
+    def _run_psf_imager(self, paramList, do_parallel: bool) -> None:
+        """Generate PSF with the CASA synthesis imager backend.
+
+        This small wrapper isolates the imager execution path so it can later
+        be redirected (e.g., via a subprocess/MPI bridge such as
+        ``run_in_mpicasa``) without touching synthesized_beam's control flow.
+        """
+        if do_parallel:
+            self._run_parallel_psf_imager(paramList)
+        else:
+            makepsf_imager = PySynthesisImager(params=paramList)
+            makepsf_imager.initializeImagers()
+            makepsf_imager.initializeNormalizers()
+            makepsf_imager.setWeighting()
+            makepsf_imager.makePSF()
+            makepsf_imager.deleteTools()
+
+    @staticmethod
+    @call_with_mpi
+    def _run_parallel_psf_imager(paramList) -> None:
+        """Run the parallel PSF imager with reusable MPI dispatch semantics."""
+        makepsf_imager = PyParallelContSynthesisImager(params=paramList)
+
+        makepsf_imager.initializeImagers()
+        makepsf_imager.initializeNormalizers()
+        makepsf_imager.setWeighting()
+        makepsf_imager.makePSF()
+        makepsf_imager.deleteTools()
 
     def cell(self, beam, pixperbeam=5.0):
 
