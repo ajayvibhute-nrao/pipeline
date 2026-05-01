@@ -16,6 +16,7 @@ intervaltree~=3.1                         # Data structure for intervals
 logutils~=0.3                             # Handlers for the standard logging package
 mako~=1.3                                 # A high-performance templating engine
 pypubsub==4.0.3                           # Pinned due to API changes in later versions
+cloudpickle~=3.1                          # Extended pickling support for Python objects
 
 # -- Optional & Tooling Dependencies --
 # Required for specific pipelines (e.g., VLASS) or for profiling and monitoring.
